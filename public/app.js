@@ -449,7 +449,9 @@ async function runExtractStage(stage) {
       method: 'POST',
       body: JSON.stringify({ date: state.date })
     });
-    showToast(`ดึงข้อมูล ${stage} สำเร็จ: เพิ่ม ${fmtNum(data.insertedRows)} แถว (${data.durationMs} ms)`);
+    showToast(
+      `ดึงข้อมูล ${stage} สำเร็จ: เพิ่มใหม่ ${fmtNum(data.insertedRows)} แถว, อัปเดต ${fmtNum(data.updatedRows || 0)} แถว (${data.durationMs} ms)`
+    );
   } catch (err) {
     showToast(`ดึงข้อมูล ${stage} ล้มเหลว: ${err.message}`, 'error');
   } finally {
@@ -491,9 +493,14 @@ el.btnExtractAll.addEventListener('click', async () => {
       body: JSON.stringify({ date: state.date })
     });
     if (data.failedCount > 0) {
-      showToast(`ดึงข้อมูลเสร็จสิ้นบางส่วน: เพิ่ม ${fmtNum(data.totalInserted)} แถว (ล้มเหลว ${data.failedCount} จุดบริการ)`, 'warning');
+      showToast(
+        `ดึงข้อมูลเสร็จสิ้นบางส่วน: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (ล้มเหลว ${data.failedCount} จุดบริการ)`,
+        'warning'
+      );
     } else {
-      showToast(`ดึงข้อมูลครบทั้ง 5 จุดบริการสำเร็จ: รวม ${fmtNum(data.totalInserted)} แถว (${data.durationMs} ms)`);
+      showToast(
+        `ดึงข้อมูลครบทั้ง 5 จุดบริการสำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${data.durationMs} ms)`
+      );
     }
   } catch (err) {
     showToast(`ดึงข้อมูลทั้งหมดล้มเหลว: ${err.message}`, 'error');
@@ -550,12 +557,12 @@ el.btnExtractRange.addEventListener('click', async () => {
     });
     if (data.failedCount > 0) {
       showToast(
-        `ดึงช่วงวันที่เสร็จสิ้นบางส่วน (${data.totalDays} วัน): เพิ่ม ${fmtNum(data.totalInserted)} แถว (ล้มเหลว ${data.failedCount})`,
+        `ดึงช่วงวันที่เสร็จสิ้นบางส่วน (${data.totalDays} วัน): เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (ล้มเหลว ${data.failedCount})`,
         'warning'
       );
     } else {
       showToast(
-        `ดึงข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} (${data.totalDays} วัน) สำเร็จ: รวม ${fmtNum(data.totalInserted)} แถว (${fmtNum(data.durationMs)} ms)`
+        `ดึงข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} (${data.totalDays} วัน) สำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${fmtNum(data.durationMs)} ms)`
       );
     }
   } catch (err) {

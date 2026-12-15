@@ -4,6 +4,16 @@ const { STAGE_ORDER } = require('../config/defaultQueries');
 const { validateSafeSelectSql, countPlaceholders, expandDateRange } = require('../utils/validators');
 const logger = require('../utils/logger');
 
+const CHUNK_SIZE = 300;
+const KEY_COLUMNS = ['vn', 'stage_code', 'd_update'];
+
+function buildCompositeKey(vn, stageCode, dUpdate) {
+  const vnPart = vn === null || vn === undefined ? '__NULL__' : String(vn).trim();
+  const stagePart = stageCode === null || stageCode === undefined ? '__NULL__' : String(stageCode).trim().toUpperCase();
+  const dUpdatePart = dUpdate === null || dUpdate === undefined ? '__NULL__' : String(dUpdate).trim();
+  return `${vnPart}|${stagePart}|${dUpdatePart}`;
+}
+
 async function resolveTargetColumns(conn, cleanSql, selectParams) {
   const [tableCols] = await conn.query('SHOW COLUMNS FROM visit_timestamp');
   const nonAutoCols = tableCols
@@ -12,8 +22,8 @@ async function resolveTargetColumns(conn, cleanSql, selectParams) {
 
   const canonicalByLower = new Map(nonAutoCols.map((col) => [col.toLowerCase(), col]));
 
-  const [, selectFields] = await conn.query(
-    `SELECT * FROM (${cleanSql}) AS _meta_probe LIMIT 0`,
+  const [rows, selectFields] = await conn.query(
+    { sql: cleanSql, rowsAsArray: true },
     selectParams
   );
   const selectNames = (selectFields || []).map((f) => String(f.name || '').trim());
@@ -22,25 +32,57 @@ async function resolveTargetColumns(conn, cleanSql, selectParams) {
   const lowerNames = selectNames.map((n) => n.toLowerCase());
   const allExist = selectNames.length > 0 && lowerNames.every((n) => canonicalByLower.has(n));
   const allUnique = new Set(lowerNames).size === lowerNames.length;
+
+  let columns = null;
+  let mode = '';
+
   if (allExist && allUnique) {
-    return {
-      columns: lowerNames.map((n) => canonicalByLower.get(n)),
-      mode: 'alias'
-    };
+    columns = lowerNames.map((n) => canonicalByLower.get(n));
+    mode = 'alias';
+  } else if (selectNames.length === nonAutoCols.length) {
+    // 2. Positional match against non-auto-increment columns ONLY (never touch AUTO_INCREMENT id)
+    columns = nonAutoCols;
+    mode = 'positional-non-auto';
+  } else {
+    throw new Error(
+      `จำนวนคอลัมน์ไม่ตรงกัน (ไม่รวม id auto_increment): SQL ส่งคืน ${selectNames.length} คอลัมน์ (${selectNames.join(', ')}) ` +
+      `แต่ตาราง visit_timestamp ต้องการ ${nonAutoCols.length} คอลัมน์ (${nonAutoCols.join(', ')})`
+    );
   }
 
-  // 2. Positional match against non-auto-increment columns ONLY (never touch AUTO_INCREMENT id)
-  if (selectNames.length === nonAutoCols.length) {
-    return {
-      columns: nonAutoCols,
-      mode: 'positional-non-auto'
-    };
+  // Convert array rows to normalized objects keyed by exact visit_timestamp column names
+  const normalizedRows = rows.map((arr) => {
+    const obj = {};
+    for (let i = 0; i < columns.length; i++) {
+      obj[columns[i]] = arr[i];
+    }
+    return obj;
+  });
+
+  return { columns, mode, rows: normalizedRows };
+}
+
+async function fetchExistingKeys(conn, stageCode, vnList) {
+  const existingKeys = new Set();
+  const uniqueVns = [...new Set(vnList.filter((v) => v !== null && v !== undefined))];
+  if (uniqueVns.length === 0) return existingKeys;
+
+  for (let i = 0; i < uniqueVns.length; i += CHUNK_SIZE) {
+    const chunk = uniqueVns.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const [existingRows] = await conn.query(
+      `SELECT vn, stage_code, d_update
+       FROM visit_timestamp
+       WHERE stage_code = ?
+         AND vn IN (${placeholders})`,
+      [stageCode, ...chunk]
+    );
+    for (const r of existingRows) {
+      existingKeys.add(buildCompositeKey(r.vn, r.stage_code, r.d_update));
+    }
   }
 
-  throw new Error(
-    `จำนวนคอลัมน์ไม่ตรงกัน (ไม่รวม id auto_increment): SQL ส่งคืน ${selectNames.length} คอลัมน์ (${selectNames.join(', ')}) ` +
-    `แต่ตาราง visit_timestamp ต้องการ ${nonAutoCols.length} คอลัมน์ (${nonAutoCols.join(', ')})`
-  );
+  return existingKeys;
 }
 
 async function extractStage(stageCode, dateStr) {
@@ -63,36 +105,111 @@ async function extractStage(stageCode, dateStr) {
   logger.info('EXTRACT', 'START', { stage: stageCode, date: dateStr });
 
   try {
-    const { columns, mode } = await resolveTargetColumns(conn, check.cleanSql, selectParams);
+    const { columns, mode, rows: rawRows } = await resolveTargetColumns(conn, check.cleanSql, selectParams);
+
+    const colLowerSet = new Set(columns.map((c) => c.toLowerCase()));
+    const hasUpsertKeys = KEY_COLUMNS.every((k) => colLowerSet.has(k));
+    if (!hasUpsertKeys) {
+      throw new Error(
+        `SQL ของ ${stageCode} ต้องมีคอลัมน์ครบทั้ง vn, stage_code และ d_update สำหรับการเพิ่ม/อัปเดตข้อมูล`
+      );
+    }
+
+    // Resolve exact column name casing for key columns
+    const colByLower = new Map(columns.map((c) => [c.toLowerCase(), c]));
+    const vnCol = colByLower.get('vn');
+    const stageCol = colByLower.get('stage_code');
+    const dUpdateCol = colByLower.get('d_update');
+    const updateCols = columns.filter((c) => !KEY_COLUMNS.includes(c.toLowerCase()));
+
+    // Deduplicate source rows by (vn, stage_code, d_update), keeping the latest row
+    const dedupMap = new Map();
+    for (const row of rawRows) {
+      const key = buildCompositeKey(row[vnCol], row[stageCol], row[dUpdateCol]);
+      dedupMap.set(key, row);
+    }
+    const sourceRows = Array.from(dedupMap.values());
 
     await conn.beginTransaction();
 
-    // Clear existing rows strictly for this stage_code and date to prevent duplicates
-    const [deleteResult] = await conn.query(
-      `DELETE FROM visit_timestamp
-       WHERE stage_code = ?
-         AND DATE(COALESCE(d_update, time_start)) = ?`,
-      [stageCode, dateStr]
+    const existingKeys = await fetchExistingKeys(
+      conn,
+      stageCode,
+      sourceRows.map((r) => r[vnCol])
     );
 
-    const escapedCols = columns.map((c) => `\`${c.replace(/`/g, '')}\``).join(', ');
-    const insertSql = `INSERT INTO visit_timestamp (${escapedCols}) ${check.cleanSql}`;
+    const toInsert = [];
+    const toUpdate = [];
 
-    const [insertResult] = await conn.query(insertSql, selectParams);
+    for (const row of sourceRows) {
+      const key = buildCompositeKey(row[vnCol], row[stageCol], row[dUpdateCol]);
+      if (existingKeys.has(key)) {
+        toUpdate.push(row);
+      } else {
+        toInsert.push(row);
+      }
+    }
+
+    let insertedRows = 0;
+    let updatedRows = 0;
+
+    // 1. Bulk INSERT new records (auto_increment id is generated automatically)
+    if (toInsert.length > 0) {
+      const escapedCols = columns.map((c) => `\`${c.replace(/`/g, '')}\``).join(', ');
+      const rowPlaceholder = `(${columns.map(() => '?').join(', ')})`;
+
+      for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+        const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+        const valuesPlaceholders = chunk.map(() => rowPlaceholder).join(', ');
+        const flatValues = [];
+        for (const row of chunk) {
+          for (const col of columns) {
+            flatValues.push(row[col]);
+          }
+        }
+        const [insRes] = await conn.query(
+          `INSERT INTO visit_timestamp (${escapedCols}) VALUES ${valuesPlaceholders}`,
+          flatValues
+        );
+        insertedRows += insRes.affectedRows || 0;
+      }
+    }
+
+    // 2. UPDATE existing records matched by (vn, stage_code, d_update)
+    if (toUpdate.length > 0 && updateCols.length > 0) {
+      const setClause = updateCols
+        .map((c) => `\`${c.replace(/`/g, '')}\` = ?`)
+        .join(', ');
+      const updateSql = `UPDATE visit_timestamp
+        SET ${setClause}
+        WHERE \`${vnCol}\` <=> ?
+          AND \`${stageCol}\` <=> ?
+          AND \`${dUpdateCol}\` <=> ?`;
+
+      for (const row of toUpdate) {
+        const params = [
+          ...updateCols.map((c) => row[c]),
+          row[vnCol],
+          row[stageCol],
+          row[dUpdateCol]
+        ];
+        await conn.query(updateSql, params);
+        updatedRows += 1;
+      }
+    }
 
     await conn.commit();
 
     const durationMs = Date.now() - started;
-    const deletedRows = deleteResult.affectedRows || 0;
-    const insertedRows = insertResult.affectedRows || 0;
 
     logger.info('EXTRACT', 'OK', {
       stage: stageCode,
       date: dateStr,
       colMode: mode,
       cols: columns.length,
-      deleted: deletedRows,
+      source: sourceRows.length,
       inserted: insertedRows,
+      updated: updatedRows,
       durationMs
     });
 
@@ -100,8 +217,10 @@ async function extractStage(stageCode, dateStr) {
       stage_code: stageCode,
       label: stageConfig.label,
       date: dateStr,
-      deletedRows,
+      sourceRows: sourceRows.length,
       insertedRows,
+      updatedRows,
+      deletedRows: 0,
       durationMs
     };
   } catch (err) {
@@ -168,7 +287,7 @@ async function extractAll(dateStr) {
   const started = Date.now();
   const results = [];
   let totalInserted = 0;
-  let totalDeleted = 0;
+  let totalUpdated = 0;
   let failedCount = 0;
 
   logger.info('EXTRACT-ALL', 'START', { date: dateStr, stages: STAGE_ORDER.join(',') });
@@ -177,7 +296,7 @@ async function extractAll(dateStr) {
     try {
       const res = await extractStage(stage, dateStr);
       totalInserted += res.insertedRows;
-      totalDeleted += res.deletedRows;
+      totalUpdated += res.updatedRows;
       results.push({ ok: true, ...res });
     } catch (err) {
       failedCount += 1;
@@ -194,8 +313,8 @@ async function extractAll(dateStr) {
   const logFn = failedCount > 0 ? logger.warn : logger.info;
   logFn('EXTRACT-ALL', 'DONE', {
     date: dateStr,
-    totalDeleted,
     totalInserted,
+    totalUpdated,
     failedCount,
     durationMs
   });
@@ -203,7 +322,8 @@ async function extractAll(dateStr) {
   return {
     date: dateStr,
     totalInserted,
-    totalDeleted,
+    totalUpdated,
+    totalDeleted: 0,
     failedCount,
     durationMs,
     results
@@ -221,7 +341,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
   const targetStages = Array.isArray(stages) && stages.length > 0 ? stages : STAGE_ORDER;
   const started = Date.now();
   let totalInserted = 0;
-  let totalDeleted = 0;
+  let totalUpdated = 0;
   let failedCount = 0;
   const days = [];
 
@@ -236,7 +356,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     const dateStr = expanded.dates[i];
     const dayStarted = Date.now();
     let dayInserted = 0;
-    let dayDeleted = 0;
+    let dayUpdated = 0;
     let dayFailed = 0;
     const stageResults = [];
 
@@ -244,7 +364,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
       try {
         const res = await extractStage(stage, dateStr);
         dayInserted += res.insertedRows;
-        dayDeleted += res.deletedRows;
+        dayUpdated += res.updatedRows;
         stageResults.push({ ok: true, ...res });
       } catch (err) {
         dayFailed += 1;
@@ -258,14 +378,14 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     }
 
     totalInserted += dayInserted;
-    totalDeleted += dayDeleted;
+    totalUpdated += dayUpdated;
     failedCount += dayFailed;
 
     logger.info('EXTRACT-RANGE', 'DAY_DONE', {
       progress: `${i + 1}/${expanded.dates.length}`,
       date: dateStr,
-      deleted: dayDeleted,
       inserted: dayInserted,
+      updated: dayUpdated,
       failed: dayFailed,
       durationMs: Date.now() - dayStarted
     });
@@ -273,7 +393,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     days.push({
       date: dateStr,
       insertedRows: dayInserted,
-      deletedRows: dayDeleted,
+      updatedRows: dayUpdated,
+      deletedRows: 0,
       failedCount: dayFailed,
       results: stageResults
     });
@@ -285,8 +406,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     startDate,
     endDate,
     days: expanded.dates.length,
-    totalDeleted,
     totalInserted,
+    totalUpdated,
     failedCount,
     durationMs
   });
@@ -297,7 +418,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     totalDays: expanded.dates.length,
     stages: targetStages,
     totalInserted,
-    totalDeleted,
+    totalUpdated,
+    totalDeleted: 0,
     failedCount,
     durationMs,
     days
