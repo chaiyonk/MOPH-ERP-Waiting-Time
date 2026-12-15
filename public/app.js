@@ -41,6 +41,7 @@ const el = {
   btnCheckVersion: document.getElementById('btn-check-version'),
   btnTriggerUpdate: document.getElementById('btn-trigger-update'),
   btnLogout: document.getElementById('btn-logout'),
+  logoutBtnText: document.getElementById('logout-btn-text'),
 
   loginView: document.getElementById('login-view'),
   appShell: document.getElementById('app-shell'),
@@ -1692,10 +1693,13 @@ function showLoginView() {
   el.loginPassword.focus();
 }
 
-function showDashboardView(usingDefaultPassword = false) {
+function showDashboardView(usingDefaultPassword = false, username = '') {
   el.loginView.hidden = true;
   el.appShell.hidden = false;
   el.btnLogout.hidden = !state.authEnabled;
+  if (el.logoutBtnText) {
+    el.logoutBtnText.textContent = username ? `ออกจากระบบ (${username})` : 'ออกจากระบบ';
+  }
   el.defaultPasswordBanner.hidden = !usingDefaultPassword;
 }
 
@@ -1731,7 +1735,7 @@ el.loginForm.addEventListener('submit', async (e) => {
       el.loginError.hidden = false;
       return;
     }
-    showDashboardView(Boolean(payload.usingDefaultPassword));
+    showDashboardView(Boolean(payload.usingDefaultPassword), payload.username || '');
     showToast(`เข้าสู่ระบบสำเร็จ (${payload.username})`);
     await loadAllInitialData();
   } catch (err) {
@@ -1788,7 +1792,7 @@ async function init() {
       showLoginView();
       return;
     }
-    showDashboardView(Boolean(authStatus.usingDefaultPassword));
+    showDashboardView(Boolean(authStatus.usingDefaultPassword), authStatus.username || '');
   } catch {
     showDashboardView(false);
   }
