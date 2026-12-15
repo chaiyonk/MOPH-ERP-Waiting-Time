@@ -1,6 +1,7 @@
 const express = require('express');
-const { extractStage, clearStage, extractAll } = require('../services/extractService');
-const { isValidDate, getTodayBangkok, normalizeStage } = require('../utils/validators');
+const { extractStage, clearStage, extractAll, extractDateRange } = require('../services/extractService');
+const { isValidDate, getTodayBangkok, normalizeStage, expandDateRange } = require('../utils/validators');
+const { STAGE_ORDER } = require('../config/defaultQueries');
 
 const router = express.Router();
 
@@ -51,6 +52,34 @@ router.post('/all', async (req, res) => {
     return res.status(500).json({
       ok: false,
       error: err.message || 'ไม่สามารถดึงข้อมูลทั้งหมดได้'
+    });
+  }
+});
+
+// Run extraction across a date range (YYYY-MM-DD .. YYYY-MM-DD)
+router.post('/range', async (req, res) => {
+  const { startDate, endDate, stages } = req.body || {};
+  const check = expandDateRange(startDate, endDate);
+  if (!check.valid) {
+    return res.status(400).json({ ok: false, error: check.error });
+  }
+
+  let targetStages = STAGE_ORDER;
+  if (Array.isArray(stages) && stages.length > 0) {
+    const normalized = stages.map(normalizeStage);
+    if (normalized.some((s) => !s)) {
+      return res.status(400).json({ ok: false, error: 'พบ stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG)' });
+    }
+    targetStages = [...new Set(normalized)];
+  }
+
+  try {
+    const result = await extractDateRange(startDate, endDate, targetStages);
+    return res.json({ ok: result.failedCount === 0, data: result });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถดึงข้อมูลช่วงวันที่ได้'
     });
   }
 });

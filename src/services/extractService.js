@@ -1,7 +1,7 @@
 const { getPool } = require('../db/poolManager');
 const { loadQueries } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
-const { validateSafeSelectSql, countPlaceholders } = require('../utils/validators');
+const { validateSafeSelectSql, countPlaceholders, expandDateRange } = require('../utils/validators');
 const logger = require('../utils/logger');
 
 async function resolveTargetColumns(conn, cleanSql, selectParams) {
@@ -210,6 +210,100 @@ async function extractAll(dateStr) {
   };
 }
 
+async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
+  const expanded = expandDateRange(startDate, endDate);
+  if (!expanded.valid) {
+    const err = new Error(expanded.error);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const targetStages = Array.isArray(stages) && stages.length > 0 ? stages : STAGE_ORDER;
+  const started = Date.now();
+  let totalInserted = 0;
+  let totalDeleted = 0;
+  let failedCount = 0;
+  const days = [];
+
+  logger.info('EXTRACT-RANGE', 'START', {
+    startDate,
+    endDate,
+    days: expanded.dates.length,
+    stages: targetStages.join(',')
+  });
+
+  for (let i = 0; i < expanded.dates.length; i++) {
+    const dateStr = expanded.dates[i];
+    const dayStarted = Date.now();
+    let dayInserted = 0;
+    let dayDeleted = 0;
+    let dayFailed = 0;
+    const stageResults = [];
+
+    for (const stage of targetStages) {
+      try {
+        const res = await extractStage(stage, dateStr);
+        dayInserted += res.insertedRows;
+        dayDeleted += res.deletedRows;
+        stageResults.push({ ok: true, ...res });
+      } catch (err) {
+        dayFailed += 1;
+        stageResults.push({
+          ok: false,
+          stage_code: stage,
+          date: dateStr,
+          error: err.message
+        });
+      }
+    }
+
+    totalInserted += dayInserted;
+    totalDeleted += dayDeleted;
+    failedCount += dayFailed;
+
+    logger.info('EXTRACT-RANGE', 'DAY_DONE', {
+      progress: `${i + 1}/${expanded.dates.length}`,
+      date: dateStr,
+      deleted: dayDeleted,
+      inserted: dayInserted,
+      failed: dayFailed,
+      durationMs: Date.now() - dayStarted
+    });
+
+    days.push({
+      date: dateStr,
+      insertedRows: dayInserted,
+      deletedRows: dayDeleted,
+      failedCount: dayFailed,
+      results: stageResults
+    });
+  }
+
+  const durationMs = Date.now() - started;
+  const doneLog = failedCount > 0 ? logger.warn : logger.info;
+  doneLog('EXTRACT-RANGE', 'DONE', {
+    startDate,
+    endDate,
+    days: expanded.dates.length,
+    totalDeleted,
+    totalInserted,
+    failedCount,
+    durationMs
+  });
+
+  return {
+    startDate,
+    endDate,
+    totalDays: expanded.dates.length,
+    stages: targetStages,
+    totalInserted,
+    totalDeleted,
+    failedCount,
+    durationMs,
+    days
+  };
+}
+
 async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
   const queries = loadQueries();
   const stageConfig = queries[stageCode];
@@ -245,5 +339,6 @@ module.exports = {
   extractStage,
   clearStage,
   extractAll,
+  extractDateRange,
   previewStageQuery
 };

@@ -43,6 +43,10 @@ const el = {
   stageSwitchesGrid: document.getElementById('stage-switches-grid'),
   btnExtractAll: document.getElementById('btn-extract-all'),
   btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
+  rangeStartDate: document.getElementById('range-start-date'),
+  rangeEndDate: document.getElementById('range-end-date'),
+  rangeStageSelect: document.getElementById('range-stage-select'),
+  btnExtractRange: document.getElementById('btn-extract-range'),
   extractCliLog: document.getElementById('extract-cli-log'),
   btnRefreshExtractLogs: document.getElementById('btn-refresh-extract-logs'),
 
@@ -503,6 +507,69 @@ el.btnExtractAll.addEventListener('click', async () => {
 });
 
 el.btnRefreshDashboard.addEventListener('click', () => loadDashboard());
+
+el.btnExtractRange.addEventListener('click', async () => {
+  const startDate = el.rangeStartDate.value;
+  const endDate = el.rangeEndDate.value;
+  if (!startDate || !endDate) {
+    showToast('กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุด', 'warning');
+    return;
+  }
+  if (startDate > endDate) {
+    showToast('วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด', 'error');
+    return;
+  }
+
+  const dayDiff = Math.floor((new Date(endDate) - new Date(startDate)) / 86400000) + 1;
+  const selectedStage = el.rangeStageSelect.value;
+  const stages = selectedStage === 'ALL' ? STAGE_ORDER : [selectedStage];
+  const stageLabel = selectedStage === 'ALL' ? 'ทุกจุดบริการ (SCR–DRUG)' : selectedStage;
+
+  const ok = await confirmAction(
+    `ยืนยันดึงข้อมูลช่วงวันที่ (${dayDiff} วัน)?`,
+    `ระบบจะดึงข้อมูล ${stageLabel} ตั้งแต่วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน) ลงตาราง visit_timestamp`
+  );
+  if (!ok) return;
+
+  el.btnExtractRange.disabled = true;
+  el.btnExtractAll.disabled = true;
+  el.btnExtractRange.textContent = 'กำลังดึงข้อมูล...';
+  stages.forEach((s) => state.busyStages.add(s));
+  renderStageSwitches(state.summary?.stages);
+
+  const stopPolling = startCliLogPolling(
+    'EXTRACT',
+    el.extractCliLog,
+    'กำลังดึงข้อมูลช่วงวันที่...'
+  );
+
+  try {
+    const { data } = await apiFetch('/api/extract/range', {
+      method: 'POST',
+      body: JSON.stringify({ startDate, endDate, stages })
+    });
+    if (data.failedCount > 0) {
+      showToast(
+        `ดึงช่วงวันที่เสร็จสิ้นบางส่วน (${data.totalDays} วัน): เพิ่ม ${fmtNum(data.totalInserted)} แถว (ล้มเหลว ${data.failedCount})`,
+        'warning'
+      );
+    } else {
+      showToast(
+        `ดึงข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} (${data.totalDays} วัน) สำเร็จ: รวม ${fmtNum(data.totalInserted)} แถว (${fmtNum(data.durationMs)} ms)`
+      );
+    }
+  } catch (err) {
+    showToast(`ดึงข้อมูลช่วงวันที่ล้มเหลว: ${err.message}`, 'error');
+  } finally {
+    stopPolling();
+    state.busyStages.clear();
+    el.btnExtractRange.disabled = false;
+    el.btnExtractAll.disabled = false;
+    el.btnExtractRange.textContent = 'ดึงข้อมูลช่วงวันที่';
+    await loadDashboard();
+    await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
+  }
+});
 
 /* ==================== CHARTS (OFFLINE SVG) ==================== */
 function renderStageChart(stages) {
@@ -1239,6 +1306,8 @@ async function init() {
   }
 
   el.globalDate.value = state.date;
+  el.rangeStartDate.value = state.date;
+  el.rangeEndDate.value = state.date;
 
   try {
     const authStatus = await fetch('/api/auth/status').then((r) => r.json());

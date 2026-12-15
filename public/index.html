@@ -86,6 +86,32 @@
                 <!-- Rendered by JS -->
               </div>
 
+              <div class="range-extract-bar">
+                <div class="range-extract-title">
+                  <strong>ดึงข้อมูลช่วงวันที่ (Date Range)</strong>
+                  <span class="muted-text">ดึงย้อนหลังหลายวันพร้อมกัน (สูงสุด 62 วัน/ครั้ง)</span>
+                </div>
+                <div class="range-extract-controls">
+                  <label class="range-field">
+                    <span>ตั้งแต่</span>
+                    <input type="date" id="range-start-date" class="date-input" aria-label="วันที่เริ่มต้น">
+                  </label>
+                  <label class="range-field">
+                    <span>ถึง</span>
+                    <input type="date" id="range-end-date" class="date-input" aria-label="วันที่สิ้นสุด">
+                  </label>
+                  <select id="range-stage-select" class="select-input" aria-label="เลือกจุดบริการสำหรับดึงช่วงวันที่">
+                    <option value="ALL">ทุกจุดบริการ (SCR–DRUG)</option>
+                    <option value="SCR">เฉพาะ SCR - พยาบาลซักประวัติ</option>
+                    <option value="PE">เฉพาะ PE - พบแพทย์</option>
+                    <option value="LAB">เฉพาะ LAB - ห้องปฏิบัติการ</option>
+                    <option value="XRAY">เฉพาะ XRAY - รังสี</option>
+                    <option value="DRUG">เฉพาะ DRUG - รับยา</option>
+                  </select>
+                  <button type="button" id="btn-extract-range" class="btn btn-primary">ดึงข้อมูลช่วงวันที่</button>
+                </div>
+              </div>
+
               <div class="cli-log-panel">
                 <div class="cli-log-header">
                   <span class="cli-log-title">CLI Log — ดึงข้อมูล (Extract / Run All)</span>

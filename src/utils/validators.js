@@ -185,10 +185,42 @@ function countPlaceholders(sql) {
   return (sanitized.match(/\?/g) || []).length;
 }
 
+function expandDateRange(startDate, endDate, maxDays = Number(process.env.MAX_EXTRACT_RANGE_DAYS || 62)) {
+  if (!isValidDate(startDate) || !isValidDate(endDate)) {
+    return { valid: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' };
+  }
+  if (startDate > endDate) {
+    return { valid: false, error: 'วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด' };
+  }
+
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const cur = new Date(Date.UTC(sy, sm - 1, sd));
+  const end = new Date(Date.UTC(ey, em - 1, ed));
+
+  const dates = [];
+  while (cur <= end) {
+    const y = cur.getUTCFullYear();
+    const m = String(cur.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cur.getUTCDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
+    if (dates.length > maxDays) {
+      return {
+        valid: false,
+        error: `ช่วงวันที่กว้างเกินกำหนด (สูงสุดไม่เกิน ${maxDays} วันต่อครั้ง)`
+      };
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+
+  return { valid: true, dates };
+}
+
 module.exports = {
   isValidDate,
   getTodayBangkok,
   normalizeStage,
   validateSafeSelectSql,
-  countPlaceholders
+  countPlaceholders,
+  expandDateRange
 };
