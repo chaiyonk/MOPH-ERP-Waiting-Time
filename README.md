@@ -58,6 +58,39 @@ curl -s http://127.0.0.1:<HOST_PORT>/api/health
 
 ---
 
+## การอัปเดตเวอร์ชัน (สำหรับโรงพยาบาลที่ติดตั้งแล้ว)
+
+การอัปเดตจะไม่ลบไฟล์ `.env` และไม่กระทบข้อมูลที่ตั้งค่าไว้ในโฟลเดอร์ `data/` (การตั้งค่า MariaDB, Custom SQL, เวลา Auto-Scheduler และประวัติการส่ง)
+
+### วิธีที่ 1: อัปเดตผ่านคำสั่ง (มาตรฐาน)
+```bash
+cd <โฟลเดอร์โปรเจกต์>
+git pull && docker compose up -d --build
+```
+
+### วิธีที่ 2: เปิดใช้ปุ่ม **"อัปเดตระบบ"** 1 คลิกจากหน้า Dashboard (ทำครั้งเดียว)
+```bash
+cd <โฟลเดอร์โปรเจกต์>
+git pull
+
+# 1. เปิดใช้งาน Web Updater ใน .env
+grep -q "^ENABLE_WEB_UPDATER=" .env \
+  && sed -i 's/^ENABLE_WEB_UPDATER=.*/ENABLE_WEB_UPDATER=true/' .env \
+  || echo "ENABLE_WEB_UPDATER=true" >> .env
+
+# 2. ตั้งสิทธิ์สคริปต์และผูก cron ตรวจสอบคำสั่งอัปเดตทุก 1 นาที
+APP_DIR="$(pwd)"
+sed -i 's/\r$//' "${APP_DIR}/scripts/host-updater.sh"
+chmod +x "${APP_DIR}/scripts/host-updater.sh"
+(crontab -l 2>/dev/null | grep -v "host-updater.sh"; echo "* * * * * ${APP_DIR}/scripts/host-updater.sh >> ${APP_DIR}/data/updater.log 2>&1") | crontab -
+
+# 3. Rebuild ครั้งแรกเพื่อให้ค่า .env มีผล
+docker compose up -d --build
+```
+หลังจากนั้นสามารถกดปุ่ม **อัปเดตระบบ** บนแถบด้านบนของหน้า Dashboard เพื่อเช็ก Commit ใหม่และสั่ง Pull & Rebuild ได้ทันที
+
+---
+
 ## แนะนำการสร้าง User MariaDB แบบ Least Privilege (ไม่ควรใช้ `root`)
 ```sql
 CREATE USER IF NOT EXISTS 'moph_erp'@'<APP_SERVER_IP>' IDENTIFIED BY 'StrongPasswordHere!';
