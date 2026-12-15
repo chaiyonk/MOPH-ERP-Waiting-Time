@@ -4,6 +4,55 @@ const { STAGE_ORDER } = require('../config/defaultQueries');
 const { validateSafeSelectSql, countPlaceholders } = require('../utils/validators');
 const logger = require('../utils/logger');
 
+async function resolveTargetColumns(conn, cleanSql, selectParams) {
+  const [tableCols] = await conn.query('SHOW COLUMNS FROM visit_timestamp');
+  const allCols = tableCols.map((c) => c.Field);
+  const nonAutoCols = tableCols
+    .filter((c) => !String(c.Extra || '').toLowerCase().includes('auto_increment'))
+    .map((c) => c.Field);
+
+  const canonicalByLower = new Map(allCols.map((col) => [col.toLowerCase(), col]));
+
+  const [, selectFields] = await conn.query(
+    `SELECT * FROM (${cleanSql}) AS _meta_probe LIMIT 0`,
+    selectParams
+  );
+  const selectNames = (selectFields || []).map((f) => String(f.name || '').trim());
+
+  // 1. Exact alias match (all selected column names exist in visit_timestamp and are unique)
+  const lowerNames = selectNames.map((n) => n.toLowerCase());
+  const allExist = selectNames.length > 0 && lowerNames.every((n) => canonicalByLower.has(n));
+  const allUnique = new Set(lowerNames).size === lowerNames.length;
+  if (allExist && allUnique) {
+    return {
+      columns: lowerNames.map((n) => canonicalByLower.get(n)),
+      mode: 'alias'
+    };
+  }
+
+  // 2. Positional match against non-auto-increment columns
+  if (selectNames.length === nonAutoCols.length) {
+    return {
+      columns: nonAutoCols,
+      mode: 'positional-non-auto'
+    };
+  }
+
+  // 3. Positional match against all columns
+  if (selectNames.length === allCols.length) {
+    return {
+      columns: allCols,
+      mode: 'positional-all'
+    };
+  }
+
+  throw new Error(
+    `จำนวนคอลัมน์ไม่ตรงกัน: SQL ส่งคืน ${selectNames.length} คอลัมน์ (${selectNames.join(', ')}) ` +
+    `แต่ตาราง visit_timestamp มี ${nonAutoCols.length} คอลัมน์ที่ต้องระบุ (${nonAutoCols.join(', ')}) — ` +
+    `กรุณาใส่ AS <ชื่อคอลัมน์> ให้ตรงกับตาราง visit_timestamp หรือจัดจำนวนคอลัมน์ให้ตรงกัน`
+  );
+}
+
 async function extractStage(stageCode, dateStr) {
   const queries = loadQueries();
   const stageConfig = queries[stageCode];
@@ -24,6 +73,8 @@ async function extractStage(stageCode, dateStr) {
   logger.info('EXTRACT', 'START', { stage: stageCode, date: dateStr });
 
   try {
+    const { columns, mode } = await resolveTargetColumns(conn, check.cleanSql, selectParams);
+
     await conn.beginTransaction();
 
     // Clear existing rows strictly for this stage_code and date to prevent duplicates
@@ -34,9 +85,8 @@ async function extractStage(stageCode, dateStr) {
       [stageCode, dateStr]
     );
 
-    const insertSql = `INSERT INTO visit_timestamp
-      (vn, clinic_code, stage_code, detail, time_start, time_end, d_update)
-      ${check.cleanSql}`;
+    const escapedCols = columns.map((c) => `\`${c.replace(/`/g, '')}\``).join(', ');
+    const insertSql = `INSERT INTO visit_timestamp (${escapedCols}) ${check.cleanSql}`;
 
     const [insertResult] = await conn.query(insertSql, selectParams);
 
@@ -49,6 +99,8 @@ async function extractStage(stageCode, dateStr) {
     logger.info('EXTRACT', 'OK', {
       stage: stageCode,
       date: dateStr,
+      colMode: mode,
+      cols: columns.length,
       deleted: deletedRows,
       inserted: insertedRows,
       durationMs
