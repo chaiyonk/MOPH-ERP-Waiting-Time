@@ -112,20 +112,36 @@
     </div>
     <!-- Top Header -->
     <header class="app-header">
-      <div class="header-brand">
-        <div class="brand-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
+      <div class="header-top-row">
+        <div class="header-brand">
+          <div class="brand-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </div>
+          <div>
+            <h1>MOPH-ERP Waiting Time</h1>
+            <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
+          </div>
         </div>
-        <div>
-          <h1>MOPH-ERP Waiting Time</h1>
-          <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
+
+        <div class="header-top-actions">
+          <button type="button" id="btn-open-updater" class="btn btn-secondary btn-sm updater-trigger-btn" title="ตรวจสอบเวอร์ชันและอัปเดตระบบจาก GitHub">
+            <span>อัปเดตระบบ</span>
+            <span id="update-available-dot" class="update-dot" hidden></span>
+          </button>
+          <button type="button" id="btn-logout" class="btn btn-logout-top btn-sm" hidden title="ออกจากระบบ">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+            <span id="logout-btn-text">ออกจากระบบ</span>
+          </button>
         </div>
       </div>
 
-      <div class="header-controls">
+      <div class="header-bottom-row">
         <div class="date-control-group">
           <label for="global-date" class="control-label">วันที่ข้อมูล (YYYY-MM-DD)</label>
           <div class="date-input-row">
@@ -133,25 +149,16 @@
             <button type="button" id="btn-today" class="btn btn-ghost btn-sm">วันนี้</button>
           </div>
         </div>
-        <div id="scheduler-header-pill" class="status-pill status-neutral" hidden title="สถานะระบบตั้งเวลาดึงและส่งข้อมูลอัตโนมัติ">
-          <span class="status-dot"></span>
-          <span id="scheduler-header-text">Auto: ปิด</span>
+        <div class="header-status-pills">
+          <div id="scheduler-header-pill" class="status-pill status-neutral" hidden title="สถานะระบบตั้งเวลาดึงและส่งข้อมูลอัตโนมัติ">
+            <span class="status-dot"></span>
+            <span id="scheduler-header-text">Auto: ปิด</span>
+          </div>
+          <div id="db-status-pill" class="status-pill status-neutral" title="สถานะการเชื่อมต่อฐานข้อมูล MariaDB">
+            <span class="status-dot"></span>
+            <span id="db-status-text">กำลังตรวจสอบ DB...</span>
+          </div>
         </div>
-        <div id="db-status-pill" class="status-pill status-neutral" title="สถานะการเชื่อมต่อฐานข้อมูล MariaDB">
-          <span class="status-dot"></span>
-          <span id="db-status-text">กำลังตรวจสอบ DB...</span>
-        </div>
-        <button type="button" id="btn-open-updater" class="btn btn-secondary btn-sm updater-trigger-btn" title="ตรวจสอบเวอร์ชันและอัปเดตระบบจาก GitHub">
-          <span>อัปเดตระบบ</span>
-          <span id="update-available-dot" class="update-dot" hidden></span>
-        </button>
-        <button type="button" id="btn-logout" class="btn btn-ghost btn-sm" hidden title="ออกจากระบบ">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-          </svg>
-          <span id="logout-btn-text">ออกจากระบบ</span>
-        </button>
       </div>
     </header>
 
@@ -161,6 +168,14 @@
         <button type="button" role="tab" id="tab-dashboard" class="main-tab" aria-selected="true" tabindex="0" data-panel="panel-dashboard">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span>Dashboard &amp; ดึงข้อมูล</span>
+        </button>
+        <button type="button" role="tab" id="tab-clinic-summary" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-clinic-summary">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+          <span>สรุปคลินิก × จุดบริการ</span>
+        </button>
+        <button type="button" role="tab" id="tab-raw" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-raw">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>
+          <span>ข้อมูลดิบ (visit_timestamp)</span>
         </button>
         <button type="button" role="tab" id="tab-queries" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-queries">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
@@ -278,11 +293,15 @@
                 <div id="chart-clinic" class="chart-box" aria-label="กราฟเวลารอคอยแยกตามคลินิก"></div>
               </div>
             </div>
+          </div>
+        </section>
 
-            <!-- Clinic & Stage Breakdown Table -->
+        <!-- PANEL 2: Clinic & Stage Breakdown -->
+        <section id="panel-clinic-summary" role="tabpanel" aria-labelledby="tab-clinic-summary" class="tab-panel" hidden>
+          <div class="panel-inner">
             <div class="card">
               <div class="card-header-compact">
-                <h3 id="clinic-table-caption">สรุปตามคลินิกและจุดบริการ (<code>clinic_code</code> × <code>stage_code</code>)</h3>
+                <h2 id="clinic-table-caption">สรุปตามคลินิกและจุดบริการ (<code>clinic_code</code> × <code>stage_code</code>)</h2>
                 <div class="inline-controls">
                   <select id="clinic-summary-mode" class="select-input" aria-label="เลือกมุมมองตารางสรุป">
                     <option value="clinic">สรุปรวมตามคลินิก</option>
@@ -290,7 +309,7 @@
                   </select>
                 </div>
               </div>
-              <div tabindex="0" role="region" aria-labelledby="clinic-table-caption" class="table-wrapper">
+              <div tabindex="0" role="region" aria-labelledby="clinic-table-caption" class="table-wrapper table-wrapper-tall">
                 <table id="clinic-summary-table">
                   <caption class="sr-only">ตารางสรุประยะเวลารอคอยตามคลินิกและจุดบริการ</caption>
                   <thead>
@@ -311,12 +330,16 @@
                 </table>
               </div>
             </div>
+          </div>
+        </section>
 
-            <!-- Raw Data Inspection Table -->
+        <!-- PANEL 3: Raw Data Inspection -->
+        <section id="panel-raw" role="tabpanel" aria-labelledby="tab-raw" class="tab-panel" hidden>
+          <div class="panel-inner">
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h3 id="raw-table-caption">ตรวจสอบข้อมูลดิบก่อนส่ง (<code>visit_timestamp</code>)</h3>
+                  <h2 id="raw-table-caption">ตรวจสอบข้อมูลดิบก่อนส่ง (<code>visit_timestamp</code>)</h2>
                   <p class="card-desc">ตรวจสอบราย VN, เวลาเริ่มต้น-สิ้นสุด และรายการที่เวลาเป็น NULL หรือติดลบ</p>
                 </div>
                 <div class="filter-bar">
@@ -339,7 +362,7 @@
                 </div>
               </div>
 
-              <div tabindex="0" role="region" aria-labelledby="raw-table-caption" class="table-wrapper">
+              <div tabindex="0" role="region" aria-labelledby="raw-table-caption" class="table-wrapper table-wrapper-tall">
                 <table id="raw-data-table" class="raw-table">
                   <caption class="sr-only">ตารางข้อมูลดิบ visit_timestamp</caption>
                   <thead>

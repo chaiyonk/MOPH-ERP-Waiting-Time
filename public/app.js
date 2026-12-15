@@ -809,8 +809,9 @@ function renderClinicChart(clinics) {
       if (!clinicCode) return;
       el.filterClinic.value = clinicCode;
       state.rawPage = 1;
+      const rawTab = document.getElementById('tab-raw');
+      if (rawTab) activateMainTab(rawTab);
       loadRawRecords();
-      el.rawDataTbody.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   });
 }
@@ -959,10 +960,11 @@ el.btnNextPage.addEventListener('click', () => {
 });
 
 el.kpiAnomalyCard.addEventListener('click', () => {
-  el.filterAnomaly.checked = !el.filterAnomaly.checked;
+  el.filterAnomaly.checked = true;
   state.rawPage = 1;
+  const rawTab = document.getElementById('tab-raw');
+  if (rawTab) activateMainTab(rawTab);
   loadRawRecords();
-  el.rawDataTbody.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 
 /* ==================== QUERY EDITOR ==================== */
