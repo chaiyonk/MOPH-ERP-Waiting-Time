@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MOPH-ERP Waiting Time Dashboard | ระบบจัดการระยะเวลารอคอยรอบเช้า</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <h1>MOPH-ERP Waiting Time</h1>
+          <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="date-control-group">
+          <label for="global-date" class="control-label">วันที่ข้อมูล (YYYY-MM-DD)</label>
+          <div class="date-input-row">
+            <input type="date" id="global-date" class="date-input" aria-label="เลือกวันที่ดึงและส่งข้อมูล">
+            <button type="button" id="btn-today" class="btn btn-ghost btn-sm">วันนี้</button>
+          </div>
+        </div>
+        <div id="db-status-pill" class="status-pill status-neutral" title="สถานะการเชื่อมต่อฐานข้อมูล MariaDB">
+          <span class="status-dot"></span>
+          <span id="db-status-text">กำลังตรวจสอบ DB...</span>
+        </div>
+        <button type="button" id="btn-logout" class="btn btn-ghost btn-sm" hidden>ออกจากระบบ</button>
+      </div>
+    </header>
+
+    <!-- Primary Tabs -->
+    <div class="tabs-container">
+      <div class="main-tablist" role="tablist" aria-label="เมนูหลักระบบ MOPH-ERP">
+        <button type="button" role="tab" id="tab-dashboard" class="main-tab" aria-selected="true" tabindex="0" data-panel="panel-dashboard">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Dashboard &amp; ดึงข้อมูล</span>
+        </button>
+        <button type="button" role="tab" id="tab-queries" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-queries">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span>ตั้งค่า SQL Query</span>
+        </button>
+        <button type="button" role="tab" id="tab-db" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-db">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>เชื่อมต่อ MariaDB</span>
+        </button>
+        <button type="button" role="tab" id="tab-submit" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-submit">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          <span>ส่งข้อมูล MOPH-ERP</span>
+        </button>
+      </div>
+
+      <div class="tab-panels-grid">
+        <!-- PANEL 1: Dashboard & Extract -->
+        <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" class="tab-panel">
+          <div class="panel-inner">
+            <!-- Stage Extract Switch Bar -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>จุดบริการดึงข้อมูลลงตาราง <code>visit_timestamp</code></h2>
+                  <p class="card-desc">เปิด Switch เพื่อดึงข้อมูลรายจุดบริการลงฐานข้อมูล (ล้างเฉพาะ stage และวันที่นั้นก่อน INSERT) หรือปิด Switch เพื่อล้างข้อมูลจุดบริการนั้น</p>
+                </div>
+                <div class="action-group">
+                  <button type="button" id="btn-extract-all" class="btn btn-primary">
+                    <span>ดึงทั้งหมด (Run All)</span>
+                  </button>
+                  <button type="button" id="btn-refresh-dashboard" class="btn btn-secondary">
+                    <span>รีเฟรชข้อมูล</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="stage-switches-grid" class="stage-switches-grid" aria-live="polite">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+
+            <!-- KPI Cards -->
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <span class="kpi-label">จำนวนผู้รับบริการ (VN ไม่ซ้ำ)</span>
+                <strong id="kpi-distinct-vn" class="kpi-value">-</strong>
+                <span id="kpi-total-rows" class="kpi-sub">รวมทั้งหมด - รายการ</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">เวลารอคอยเฉลี่ย (นาที)</span>
+                <strong id="kpi-avg-wait" class="kpi-value text-teal">-</strong>
+                <span class="kpi-sub">คำนวณจากรายการที่เวลาปกติ</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">ต่ำสุด / สูงสุด (นาที)</span>
+                <strong id="kpi-minmax-wait" class="kpi-value">-</strong>
+                <span class="kpi-sub">Min / Max Waiting Time</span>
+              </div>
+              <div class="kpi-card kpi-card-warn" id="kpi-anomaly-card" role="button" tabindex="0" title="คลิกเพื่อกรองดูเฉพาะรายการที่เวลาผิดปกติ">
+                <span class="kpi-label">รายการเวลาผิดปกติ (NULL / ติดลบ)</span>
+                <strong id="kpi-anomaly-count" class="kpi-value text-danger">-</strong>
+                <span id="kpi-anomaly-detail" class="kpi-sub">NULL: - | ติดลบ: -</span>
+              </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="charts-grid">
+              <div class="card">
+                <div class="card-header-compact">
+                  <h3>เวลารอคอยเฉลี่ย &amp; สูงสุด แยกตามจุดบริการ (นาที)</h3>
+                  <span class="badge badge-neutral">Stage Summary</span>
+                </div>
+                <div id="chart-stage" class="chart-box" aria-label="กราฟเวลารอคอยแยกตามจุดบริการ"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header-compact">
+                  <h3>จำนวน VN &amp; เวลารอคอยเฉลี่ย แยกตามคลินิก (Top 12)</h3>
+                  <span class="badge badge-neutral">Clinic Summary</span>
+                </div>
+                <div id="chart-clinic" class="chart-box" aria-label="กราฟเวลารอคอยแยกตามคลินิก"></div>
+              </div>
+            </div>
+
+            <!-- Clinic & Stage Breakdown Table -->
+            <div class="card">
+              <div class="card-header-compact">
+                <h3 id="clinic-table-caption">สรุปตามคลินิกและจุดบริการ (<code>clinic_code</code> × <code>stage_code</code>)</h3>
+                <div class="inline-controls">
+                  <select id="clinic-summary-mode" class="select-input" aria-label="เลือกมุมมองตารางสรุป">
+                    <option value="clinic">สรุปรวมตามคลินิก</option>
+                    <option value="clinic_stage">แยกตามคลินิก × จุดบริการ</option>
+                  </select>
+                </div>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="clinic-table-caption" class="table-wrapper">
+                <table id="clinic-summary-table">
+                  <caption class="sr-only">ตารางสรุประยะเวลารอคอยตามคลินิกและจุดบริการ</caption>
+                  <thead>
+                    <tr>
+                      <th>Clinic Code</th>
+                      <th id="col-stage-header" hidden>Stage</th>
+                      <th class="num">จำนวน VN</th>
+                      <th class="num">จำนวนแถว</th>
+                      <th class="num">เฉลี่ย (นาที)</th>
+                      <th class="num">ต่ำสุด (นาที)</th>
+                      <th class="num">สูงสุด (นาที)</th>
+                      <th class="num">ผิดปกติ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="clinic-summary-tbody">
+                    <tr><td colspan="8" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Raw Data Inspection Table -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 id="raw-table-caption">ตรวจสอบข้อมูลดิบก่อนส่ง (<code>visit_timestamp</code>)</h3>
+                  <p class="card-desc">ตรวจสอบราย VN, เวลาเริ่มต้น-สิ้นสุด และรายการที่เวลาเป็น NULL หรือติดลบ</p>
+                </div>
+                <div class="filter-bar">
+                  <select id="filter-stage" class="select-input" aria-label="กรองตามจุดบริการ">
+                    <option value="">ทุกจุดบริการ</option>
+                    <option value="SCR">SCR - พยาบาลซักประวัติ</option>
+                    <option value="PE">PE - พบแพทย์</option>
+                    <option value="LAB">LAB - ห้องปฏิบัติการ</option>
+                    <option value="XRAY">XRAY - รังสี</option>
+                    <option value="DRUG">DRUG - รับยา</option>
+                  </select>
+                  <select id="filter-clinic" class="select-input" aria-label="กรองตามคลินิก">
+                    <option value="">ทุกคลินิก</option>
+                  </select>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="filter-anomaly">
+                    <span>เฉพาะเวลาผิดปกติ</span>
+                  </label>
+                  <input type="search" id="filter-search" class="text-input search-input" placeholder="ค้นหา VN / Clinic..." aria-label="ค้นหา VN หรือคลินิก">
+                </div>
+              </div>
+
+              <div tabindex="0" role="region" aria-labelledby="raw-table-caption" class="table-wrapper">
+                <table id="raw-data-table" class="raw-table">
+                  <caption class="sr-only">ตารางข้อมูลดิบ visit_timestamp</caption>
+                  <thead>
+                    <tr>
+                      <th>VN</th>
+                      <th>Clinic</th>
+                      <th>Stage</th>
+                      <th>รายละเอียด</th>
+                      <th>Time Start</th>
+                      <th>Time End</th>
+                      <th class="num">รอคอย (นาที)</th>
+                      <th>สถานะ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="raw-data-tbody">
+                    <tr><td colspan="8" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="pagination-bar">
+                <span id="raw-pagination-info" class="muted-text">แสดง 0 รายการ</span>
+                <div class="action-group">
+                  <button type="button" id="btn-prev-page" class="btn btn-secondary btn-sm" disabled>ก่อนหน้า</button>
+                  <button type="button" id="btn-next-page" class="btn btn-secondary btn-sm" disabled>ถัดไป</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 2: SQL Query Editor -->
+        <section id="panel-queries" role="tabpanel" aria-labelledby="tab-queries" class="tab-panel" hidden>
+          <div class="panel-inner">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>ตั้งค่า &amp; แก้ไข SQL Query รายจุดบริการ</h2>
+                  <p class="card-desc">ใช้เครื่องหมาย <code>?</code> แทนวันที่ที่เลือกจากปฏิทิน ระบบอนุญาตเฉพาะคำสั่ง <code>SELECT</code> เพื่อความปลอดภัย และจัดการ Transaction <code>DELETE + INSERT</code> ให้อัตโนมัติ</p>
+                </div>
+                <span id="query-custom-badge" class="badge badge-neutral">Default SQL</span>
+              </div>
+
+              <div class="stage-subtabs" role="tablist" aria-label="เลือกจุดบริการเพื่อแก้ไข SQL">
+                <button type="button" role="tab" class="subtab-btn" data-stage="SCR" aria-selected="true">SCR พยาบาลซักประวัติ</button>
+                <button type="button" role="tab" class="subtab-btn" data-stage="PE" aria-selected="false">PE พบแพทย์</button>
+                <button type="button" role="tab" class="subtab-btn" data-stage="LAB" aria-selected="false">LAB แล็บ</button>
+                <button type="button" role="tab" class="subtab-btn" data-stage="XRAY" aria-selected="false">XRAY รังสี</button>
+                <button type="button" role="tab" class="subtab-btn" data-stage="DRUG" aria-selected="false">DRUG รับยา</button>
+              </div>
+
+              <div class="query-meta-bar">
+                <span id="query-stage-desc" class="muted-text">-</span>
+                <span id="query-updated-at" class="muted-text"></span>
+              </div>
+
+              <label for="sql-editor-textarea" class="sr-only">SQL Query Editor</label>
+              <textarea id="sql-editor-textarea" class="sql-editor" rows="15" spellcheck="false" placeholder="SELECT ..."></textarea>
+
+              <div class="editor-actions">
+                <div class="action-group">
+                  <button type="button" id="btn-preview-sql" class="btn btn-secondary">Preview (LIMIT 10)</button>
+                  <button type="button" id="btn-save-sql" class="btn btn-primary">Save Query</button>
+                </div>
+                <button type="button" id="btn-reset-sql" class="btn btn-danger-outline">Reset Default</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-compact">
+                <h3 id="preview-table-caption">ผลลัพธ์การทดสอบ Preview (LIMIT 10)</h3>
+                <span id="preview-meta" class="muted-text">กดปุ่ม Preview เพื่อทดสอบ Query ด้วยวันที่ที่เลือก</span>
+              </div>
+              <div id="preview-error" class="alert alert-danger" hidden></div>
+              <div tabindex="0" role="region" aria-labelledby="preview-table-caption" class="table-wrapper">
+                <table id="preview-table">
+                  <caption class="sr-only">ผลลัพธ์ Preview SQL Query</caption>
+                  <thead id="preview-thead"></thead>
+                  <tbody id="preview-tbody">
+                    <tr><td class="empty-cell">ยังไม่มีข้อมูล Preview</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 3: MariaDB Connection -->
+        <section id="panel-db" role="tabpanel" aria-labelledby="tab-db" class="tab-panel" hidden>
+          <div class="panel-inner">
+            <div class="card form-card">
+              <div class="card-header">
+                <div>
+                  <h2>ตั้งค่าการเชื่อมต่อฐานข้อมูล HIS (MariaDB)</h2>
+                  <p class="card-desc">บันทึกแล้วจะอัปเดต Connection Pool ทันทีโดยไม่ต้องรีสตาร์ทคอนเทนเนอร์ และไม่ส่งรหัสผ่านกลับมายังฝั่ง Frontend</p>
+                </div>
+                <span id="db-password-badge" class="badge badge-neutral">ยังไม่ตั้งรหัสผ่าน</span>
+              </div>
+
+              <form id="db-config-form" class="db-form" autocomplete="off">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="db-host">Host / IP Address</label>
+                    <input type="text" id="db-host" name="host" class="text-input" required placeholder="เช่น 127.0.0.1 หรือ IP เซิร์ฟเวอร์ HIS">
+                  </div>
+                  <div class="form-field">
+                    <label for="db-port">Port</label>
+                    <input type="number" id="db-port" name="port" class="text-input" required min="1" max="65535" value="3306">
+                  </div>
+                  <div class="form-field">
+                    <label for="db-database">Database Name</label>
+                    <input type="text" id="db-database" name="database" class="text-input" required placeholder="เช่น hi">
+                  </div>
+                  <div class="form-field">
+                    <label for="db-user">Username</label>
+                    <input type="text" id="db-user" name="user" class="text-input" required placeholder="เช่น root">
+                  </div>
+                  <div class="form-field form-field-full">
+                    <label for="db-password">Password</label>
+                    <input type="password" id="db-password" name="password" class="text-input" placeholder="เว้นว่างไว้หากต้องการใช้รหัสผ่านเดิมที่บันทึกไว้">
+                  </div>
+                  <div class="form-field">
+                    <label for="db-charset">Charset (ภาษาไทย)</label>
+                    <select id="db-charset" name="charset" class="select-input">
+                      <option value="utf8mb4">utf8mb4 (แนะนำ — แปลงภาษาไทยอัตโนมัติ)</option>
+                      <option value="utf8">utf8 (UTF-8 มาตรฐาน)</option>
+                      <option value="tis620">tis620 (ฐาน HIS เก่าแบบ TIS-620)</option>
+                      <option value="latin1">latin1 (กรณีเก็บ TIS-620 ใน latin1)</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="db-collation">Collation</label>
+                    <select id="db-collation" name="collation" class="select-input">
+                      <option value="utf8mb4_general_ci">utf8mb4_general_ci</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="db-pool-limit">Connection Pool Limit</label>
+                    <input type="number" id="db-pool-limit" name="connectionLimit" class="text-input" min="1" max="100" value="10">
+                  </div>
+                  <div class="form-field">
+                    <label for="db-timeout">Connect Timeout (ms)</label>
+                    <input type="number" id="db-timeout" name="connectTimeout" class="text-input" min="1000" max="120000" step="500" value="10000">
+                  </div>
+                </div>
+
+                <div class="editor-actions">
+                  <div class="action-group">
+                    <button type="button" id="btn-test-db" class="btn btn-secondary">Test Connection</button>
+                    <button type="submit" id="btn-save-db" class="btn btn-primary">Save Config &amp; Reload Pool</button>
+                  </div>
+                  <span id="db-updated-at" class="muted-text"></span>
+                </div>
+              </form>
+
+              <div id="db-test-result" class="alert" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 4: Auto-Submit Runner -->
+        <section id="panel-submit" role="tabpanel" aria-labelledby="tab-submit" class="tab-panel" hidden>
+          <div class="panel-inner">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>ตั้งค่า MOPH-ERP Auto-Submit API</h2>
+                  <p class="card-desc">แก้ไข URL ปลายทางของ Service ส่งข้อมูลได้ทันทีโดยไม่ต้องรีสตาร์ท (ใช้ <code>{date}</code> แทนวันที่ <code>YYYY-MM-DD</code>)</p>
+                </div>
+                <span id="moph-api-badge" class="badge badge-neutral">Default API</span>
+              </div>
+
+              <form id="moph-config-form" class="moph-api-form" autocomplete="off">
+                <div class="moph-api-grid">
+                  <div class="form-field">
+                    <label for="moph-base-url">API Base URL</label>
+                    <input type="url" id="moph-base-url" name="baseUrl" class="text-input" required placeholder="http://moph-erp-host:30012">
+                  </div>
+                  <div class="form-field">
+                    <label for="moph-path-template">Endpoint Path</label>
+                    <input type="text" id="moph-path-template" name="pathTemplate" class="text-input" required placeholder="/auto-submit/date/{date}">
+                  </div>
+                  <div class="form-field">
+                    <label for="moph-timeout-ms">Timeout (ms)</label>
+                    <input type="number" id="moph-timeout-ms" name="timeoutMs" class="text-input" min="1000" max="300000" step="1000" value="60000">
+                  </div>
+                </div>
+                <div class="editor-actions">
+                  <div class="action-group">
+                    <button type="submit" id="btn-save-moph-api" class="btn btn-primary btn-sm">บันทึก API</button>
+                    <button type="button" id="btn-reset-moph-api" class="btn btn-danger-outline btn-sm">คืนค่าเริ่มต้น</button>
+                  </div>
+                  <span id="moph-api-updated-at" class="muted-text"></span>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>ส่งข้อมูลระยะเวลารอคอยเข้า MOPH-ERP (Auto-Submit Runner)</h2>
+                  <p class="card-desc">ตรวจสอบยอดข้อมูลในตาราง <code>visit_timestamp</code> ของวันที่เลือก และเรียกส่งผ่าน Backend ไปยัง Service MOPH-ERP</p>
+                </div>
+                <button type="button" id="btn-submit-moph" class="btn btn-primary btn-lg">
+                  ส่งข้อมูล MOPH-ERP
+                </button>
+              </div>
+
+              <div class="submit-preview-box">
+                <div class="submit-endpoint-row">
+                  <span class="badge badge-info">POST</span>
+                  <code id="submit-target-url">http://127.0.0.1:30012/auto-submit/date/YYYY-MM-DD</code>
+                </div>
+                <div id="submit-anomaly-warning" class="alert alert-warning" hidden></div>
+                <div id="submit-stage-summary" class="submit-stage-pills"></div>
+              </div>
+
+              <div id="submit-latest-result" class="response-card" hidden>
+                <div class="response-header">
+                  <strong>ผลลัพธ์การส่งล่าสุด</strong>
+                  <div class="action-group">
+                    <span id="submit-res-status" class="badge">HTTP -</span>
+                    <span id="submit-res-duration" class="muted-text">- ms</span>
+                  </div>
+                </div>
+                <pre id="submit-res-body" class="code-block"></pre>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-compact">
+                <h3 id="history-table-caption">ประวัติการส่งข้อมูลย้อนหลัง</h3>
+                <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm">รีเฟรชประวัติ</button>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="history-table-caption" class="table-wrapper">
+                <table id="history-table">
+                  <caption class="sr-only">ตารางประวัติการส่งข้อมูลเข้า MOPH-ERP</caption>
+                  <thead>
+                    <tr>
+                      <th>เวลาที่ส่ง</th>
+                      <th>วันที่ข้อมูล</th>
+                      <th class="num">จำนวนแถว</th>
+                      <th>HTTP Status</th>
+                      <th class="num">เวลาที่ใช้ (ms)</th>
+                      <th>ผลลัพธ์ / Response</th>
+                    </tr>
+                  </thead>
+                  <tbody id="history-tbody">
+                    <tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog (Native HTML <dialog>) -->
+  <dialog id="confirm-dialog" class="modal-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="modal-content">
+      <h3 id="confirm-title">ยืนยันการดำเนินการ</h3>
+      <p id="confirm-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary">ยกเลิก</button>
+        <button type="submit" value="confirm" id="confirm-ok-btn" class="btn btn-primary">ยืนยัน</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Login Dialog (shown when ADMIN_PASSWORD is enabled) -->
+  <dialog id="login-dialog" class="modal-dialog" aria-labelledby="login-title">
+    <form id="login-form" class="modal-content" autocomplete="off">
+      <h3 id="login-title">เข้าสู่ระบบ MOPH-ERP Dashboard</h3>
+      <p class="modal-message">กรุณาลงชื่อเข้าใช้ด้วยบัญชีผู้ดูแลระบบของโรงพยาบาล</p>
+      <div class="login-fields">
+        <div class="form-field">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" class="text-input" required value="admin" autocomplete="username">
+        </div>
+        <div class="form-field">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" class="text-input" required autocomplete="current-password">
+        </div>
+      </div>
+      <div id="login-error" class="alert alert-danger" hidden></div>
+      <div class="modal-actions login-actions">
+        <button type="submit" id="btn-login-submit" class="btn btn-primary">เข้าสู่ระบบ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

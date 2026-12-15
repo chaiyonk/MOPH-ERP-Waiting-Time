@@ -1,0 +1,214 @@
+const { getPool } = require('../db/poolManager');
+const { STAGE_ORDER, DEFAULT_QUERIES } = require('../config/defaultQueries');
+
+const DATE_FILTER = 'DATE(COALESCE(d_update, time_start)) = ?';
+const ANOMALY_EXPR =
+  '(time_start IS NULL OR time_end IS NULL OR TIMESTAMPDIFF(SECOND, time_start, time_end) < 0)';
+const VALID_WAIT_MIN_EXPR =
+  'CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) >= 0 THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END';
+
+function roundOrNull(val) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return null;
+  return Math.round(Number(val) * 100) / 100;
+}
+
+async function getDashboardSummary(dateStr) {
+  const pool = getPool();
+
+  const [overallRows] = await pool.query(
+    `SELECT
+       COUNT(*) AS total_rows,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       MIN(${VALID_WAIT_MIN_EXPR}) AS min_wait_min,
+       MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
+       SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count,
+       SUM(CASE WHEN time_start IS NULL OR time_end IS NULL THEN 1 ELSE 0 END) AS null_time_count,
+       SUM(CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) < 0 THEN 1 ELSE 0 END) AS negative_time_count
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}`,
+    [dateStr]
+  );
+
+  const [stageRows] = await pool.query(
+    `SELECT
+       stage_code,
+       COUNT(*) AS total_rows,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       MIN(${VALID_WAIT_MIN_EXPR}) AS min_wait_min,
+       MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
+       SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count,
+       MAX(d_update) AS last_update
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}
+     GROUP BY stage_code`,
+    [dateStr]
+  );
+
+  const [clinicRows] = await pool.query(
+    `SELECT
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ') AS clinic_code,
+       COUNT(*) AS total_rows,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       MIN(${VALID_WAIT_MIN_EXPR}) AS min_wait_min,
+       MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
+       SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}
+     GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ')
+     ORDER BY distinct_vn DESC, clinic_code ASC`,
+    [dateStr]
+  );
+
+  const [clinicStageRows] = await pool.query(
+    `SELECT
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ') AS clinic_code,
+       stage_code,
+       COUNT(*) AS total_rows,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       MIN(${VALID_WAIT_MIN_EXPR}) AS min_wait_min,
+       MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
+       SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}
+     GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'), stage_code
+     ORDER BY clinic_code ASC, stage_code ASC`,
+    [dateStr]
+  );
+
+  const stageMap = new Map(stageRows.map((r) => [String(r.stage_code || '').toUpperCase(), r]));
+  const stages = STAGE_ORDER.map((code) => {
+    const row = stageMap.get(code);
+    const totalRows = Number(row?.total_rows || 0);
+    return {
+      stage_code: code,
+      label: DEFAULT_QUERIES[code].label,
+      detail: DEFAULT_QUERIES[code].detail,
+      active: totalRows > 0,
+      total_rows: totalRows,
+      distinct_vn: Number(row?.distinct_vn || 0),
+      avg_wait_min: roundOrNull(row?.avg_wait_min),
+      min_wait_min: roundOrNull(row?.min_wait_min),
+      max_wait_min: roundOrNull(row?.max_wait_min),
+      anomaly_count: Number(row?.anomaly_count || 0),
+      last_update: row?.last_update || null
+    };
+  });
+
+  const ov = overallRows[0] || {};
+  return {
+    date: dateStr,
+    overall: {
+      total_rows: Number(ov.total_rows || 0),
+      distinct_vn: Number(ov.distinct_vn || 0),
+      avg_wait_min: roundOrNull(ov.avg_wait_min),
+      min_wait_min: roundOrNull(ov.min_wait_min),
+      max_wait_min: roundOrNull(ov.max_wait_min),
+      anomaly_count: Number(ov.anomaly_count || 0),
+      null_time_count: Number(ov.null_time_count || 0),
+      negative_time_count: Number(ov.negative_time_count || 0)
+    },
+    stages,
+    clinics: clinicRows.map((c) => ({
+      clinic_code: c.clinic_code,
+      total_rows: Number(c.total_rows || 0),
+      distinct_vn: Number(c.distinct_vn || 0),
+      avg_wait_min: roundOrNull(c.avg_wait_min),
+      min_wait_min: roundOrNull(c.min_wait_min),
+      max_wait_min: roundOrNull(c.max_wait_min),
+      anomaly_count: Number(c.anomaly_count || 0)
+    })),
+    clinicStages: clinicStageRows.map((cs) => ({
+      clinic_code: cs.clinic_code,
+      stage_code: cs.stage_code,
+      total_rows: Number(cs.total_rows || 0),
+      distinct_vn: Number(cs.distinct_vn || 0),
+      avg_wait_min: roundOrNull(cs.avg_wait_min),
+      min_wait_min: roundOrNull(cs.min_wait_min),
+      max_wait_min: roundOrNull(cs.max_wait_min),
+      anomaly_count: Number(cs.anomaly_count || 0)
+    }))
+  };
+}
+
+async function getRawRecords({ dateStr, stage, clinic, anomalyOnly, search, page = 1, limit = 50 }) {
+  const pool = getPool();
+  const where = [DATE_FILTER];
+  const params = [dateStr];
+
+  if (stage) {
+    where.push('stage_code = ?');
+    params.push(stage);
+  }
+  if (clinic) {
+    if (clinic === 'ไม่ระบุ') {
+      where.push('(clinic_code IS NULL OR TRIM(clinic_code) = "")');
+    } else {
+      where.push('clinic_code = ?');
+      params.push(clinic);
+    }
+  }
+  if (anomalyOnly) {
+    where.push(ANOMALY_EXPR);
+  }
+  if (search) {
+    where.push('(CAST(vn AS CHAR) LIKE ? OR clinic_code LIKE ? OR detail LIKE ?)');
+    const kw = `%${search}%`;
+    params.push(kw, kw, kw);
+  }
+
+  const safeLimit = Math.max(10, Math.min(200, Number(limit) || 50));
+  const safePage = Math.max(1, Number(page) || 1);
+  const offset = (safePage - 1) * safeLimit;
+
+  const whereClause = where.join(' AND ');
+
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM visit_timestamp WHERE ${whereClause}`,
+    params
+  );
+  const total = Number(countRows[0]?.total || 0);
+
+  const [rows] = await pool.query(
+    `SELECT
+       vn,
+       clinic_code,
+       stage_code,
+       detail,
+       time_start,
+       time_end,
+       d_update,
+       CASE
+         WHEN time_start IS NULL OR time_end IS NULL THEN NULL
+         ELSE ROUND(TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0, 2)
+       END AS wait_min,
+       CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END AS is_anomaly,
+       CASE
+         WHEN time_start IS NULL OR time_end IS NULL THEN 'NULL_TIME'
+         WHEN TIMESTAMPDIFF(SECOND, time_start, time_end) < 0 THEN 'NEGATIVE_TIME'
+         ELSE 'OK'
+       END AS status_flag
+     FROM visit_timestamp
+     WHERE ${whereClause}
+     ORDER BY d_update DESC, vn DESC
+     LIMIT ? OFFSET ?`,
+    [...params, safeLimit, offset]
+  );
+
+  return {
+    date: dateStr,
+    page: safePage,
+    limit: safeLimit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    rows
+  };
+}
+
+module.exports = {
+  getDashboardSummary,
+  getRawRecords
+};

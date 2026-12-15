@@ -1,0 +1,191 @@
+const crypto = require('crypto');
+const {
+  loadSubmitHistory,
+  appendSubmitHistory,
+  loadMophConfig,
+  saveMophConfig,
+  resetMophConfig
+} = require('../config/store');
+const { getDashboardSummary } = require('./dashboardService');
+
+function isBlockedMetadataHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase();
+  return (
+    h === '0.0.0.0' ||
+    h === '169.254.169.254' ||
+    h.startsWith('169.254.') ||
+    h === 'metadata.google.internal' ||
+    h === 'metadata'
+  );
+}
+
+function isAllowedByHostAllowlist(hostname) {
+  const raw = (process.env.MOPH_ERP_ALLOWED_HOSTS || '').trim();
+  if (!raw) return true;
+  const allowed = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(String(hostname || '').trim().toLowerCase());
+}
+
+function validateMophConfigInput({ baseUrl, pathTemplate, timeoutMs }) {
+  if (typeof baseUrl !== 'string' || !baseUrl.trim()) {
+    return { valid: false, error: 'กรุณาระบุ API Base URL (เช่น http://<moph-erp-host>:30012)' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(baseUrl.trim());
+  } catch {
+    return { valid: false, error: 'รูปแบบ API Base URL ไม่ถูกต้อง (ต้องขึ้นต้นด้วย http:// หรือ https://)' };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { valid: false, error: 'รองรับเฉพาะโปรโตคอล http:// หรือ https:// เท่านั้น' };
+  }
+
+  if (isBlockedMetadataHost(parsed.hostname)) {
+    return { valid: false, error: 'ไม่อนุญาตให้กำหนดปลายทางไปยัง Link-Local / Cloud Metadata Host' };
+  }
+
+  if (!isAllowedByHostAllowlist(parsed.hostname)) {
+    return { valid: false, error: `Host "${parsed.hostname}" ไม่อยู่ในรายการ MOPH_ERP_ALLOWED_HOSTS ที่อนุญาต` };
+  }
+
+  const cleanBaseUrl = baseUrl.trim().replace(/\/+$/, '');
+  const cleanPath =
+    typeof pathTemplate === 'string' && pathTemplate.trim()
+      ? pathTemplate.trim()
+      : '/auto-submit/date/{date}';
+
+  if (!cleanPath.startsWith('/')) {
+    return { valid: false, error: 'Endpoint Path ต้องขึ้นต้นด้วยเครื่องหมาย / (เช่น /auto-submit/date/{date})' };
+  }
+
+  const numericTimeout = Number(timeoutMs || 60000);
+  if (!Number.isFinite(numericTimeout) || numericTimeout < 1000 || numericTimeout > 300000) {
+    return { valid: false, error: 'Timeout ต้องอยู่ระหว่าง 1,000 - 300,000 ms' };
+  }
+
+  return {
+    valid: true,
+    data: {
+      baseUrl: cleanBaseUrl,
+      pathTemplate: cleanPath,
+      timeoutMs: Math.round(numericTimeout)
+    }
+  };
+}
+
+function getMophConfig() {
+  return loadMophConfig();
+}
+
+function updateMophConfig(input) {
+  const check = validateMophConfigInput(input || {});
+  if (!check.valid) {
+    const err = new Error(check.error);
+    err.statusCode = 400;
+    throw err;
+  }
+  return saveMophConfig(check.data);
+}
+
+function restoreDefaultMophConfig() {
+  return resetMophConfig();
+}
+
+function buildTargetUrl(dateStr, cfg = null) {
+  const active = cfg || loadMophConfig();
+  const resolvedPath = active.pathTemplate.replace(/\{(?:date|YYYY-MM-DD)\}/g, dateStr);
+  return `${active.baseUrl}${resolvedPath}`;
+}
+
+async function submitToMophErp(dateStr) {
+  const cfg = loadMophConfig();
+  const targetUrl = buildTargetUrl(dateStr, cfg);
+  let recordCount = null;
+  let anomalyCount = null;
+
+  try {
+    const summary = await getDashboardSummary(dateStr);
+    recordCount = summary.overall.total_rows;
+    anomalyCount = summary.overall.anomaly_count;
+  } catch {
+    // Allow submission even if summary lookup fails
+  }
+
+  const started = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs);
+
+  let httpStatus = 0;
+  let ok = false;
+  let responseBody = '';
+  let errorMessage = null;
+
+  try {
+    const response = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/plain, */*'
+      },
+      redirect: 'manual',
+      signal: controller.signal
+    });
+
+    httpStatus = response.status;
+    ok = response.ok;
+    const rawText = await response.text();
+    try {
+      responseBody = JSON.parse(rawText);
+    } catch {
+      responseBody = rawText;
+    }
+  } catch (err) {
+    errorMessage = err.name === 'AbortError'
+      ? `หมดเวลาการเชื่อมต่อ (${cfg.timeoutMs} ms)`
+      : err.message;
+    responseBody = { error: errorMessage };
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const durationMs = Date.now() - started;
+  const entry = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+    date: dateStr,
+    targetUrl,
+    httpStatus,
+    ok,
+    durationMs,
+    recordCount,
+    anomalyCount,
+    errorMessage,
+    responseBody,
+    submittedAt: new Date().toISOString()
+  };
+
+  appendSubmitHistory(entry);
+  return entry;
+}
+
+function getHistory() {
+  const cfg = loadMophConfig();
+  return {
+    baseUrl: cfg.baseUrl,
+    pathTemplate: cfg.pathTemplate,
+    timeoutMs: cfg.timeoutMs,
+    history: loadSubmitHistory()
+  };
+}
+
+module.exports = {
+  getMophConfig,
+  updateMophConfig,
+  restoreDefaultMophConfig,
+  buildTargetUrl,
+  submitToMophErp,
+  getHistory
+};

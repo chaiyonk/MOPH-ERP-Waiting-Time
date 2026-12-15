@@ -1,0 +1,18 @@
+{
+  "name": "moph-erp-waiting-time-dashboard",
+  "version": "1.0.0",
+  "description": "Web Dashboard for extracting, monitoring, validating, and submitting morning clinic waiting times from HIS MariaDB to MOPH-ERP",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
+  }
+}

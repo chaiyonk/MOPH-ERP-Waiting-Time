@@ -1,0 +1,56 @@
+const express = require('express');
+const { getDashboardSummary, getRawRecords } = require('../services/dashboardService');
+const { isValidDate, getTodayBangkok, normalizeStage } = require('../utils/validators');
+
+const router = express.Router();
+
+router.get('/summary', async (req, res) => {
+  const dateStr = req.query.date || getTodayBangkok();
+  if (!isValidDate(dateStr)) {
+    return res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' });
+  }
+
+  try {
+    const data = await getDashboardSummary(dateStr);
+    return res.json({ ok: true, data });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถโหลดข้อมูลสรุปจาก visit_timestamp ได้',
+      code: err.code || null
+    });
+  }
+});
+
+router.get('/raw', async (req, res) => {
+  const dateStr = req.query.date || getTodayBangkok();
+  if (!isValidDate(dateStr)) {
+    return res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' });
+  }
+
+  const stageParam = req.query.stage ? normalizeStage(req.query.stage) : null;
+  if (req.query.stage && !stageParam) {
+    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง' });
+  }
+
+  try {
+    const data = await getRawRecords({
+      dateStr,
+      stage: stageParam,
+      clinic: req.query.clinic ? String(req.query.clinic).trim() : null,
+      anomalyOnly: req.query.anomalyOnly === 'true' || req.query.anomalyOnly === '1',
+      search: req.query.search ? String(req.query.search).trim() : null,
+      page: Number(req.query.page || 1),
+      limit: Number(req.query.limit || 50)
+    });
+    return res.json({ ok: true, data });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถโหลดข้อมูลดิบได้',
+      code: err.code || null
+    });
+  }
+});
+
+module.exports = router;

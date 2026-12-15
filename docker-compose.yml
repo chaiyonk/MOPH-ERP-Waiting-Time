@@ -1,0 +1,51 @@
+services:
+  moph-erp-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: moph-erp-waiting-dashboard
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      # ตรวจสอบ port ว่างบนเครื่อง Server ก่อนกำหนด HOST_PORT ในไฟล์ .env
+      - "${HOST_PORT:-3080}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - TZ=Asia/Bangkok
+      - DATA_DIR=/app/data
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - SESSION_TTL_HOURS=${SESSION_TTL_HOURS:-12}
+      - TRUST_PROXY=${TRUST_PROXY:-false}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - API_RATE_LIMIT_PER_MIN=${API_RATE_LIMIT_PER_MIN:-120}
+      - DB_HOST=${DB_HOST:-127.0.0.1}
+      - DB_PORT=${DB_PORT:-3306}
+      - DB_NAME=${DB_NAME:-hi}
+      - DB_USER=${DB_USER:-moph_erp}
+      - DB_PASSWORD=${DB_PASSWORD:-}
+      - DB_CHARSET=${DB_CHARSET:-utf8mb4}
+      - DB_COLLATION=${DB_COLLATION:-utf8mb4_general_ci}
+      - DB_POOL_LIMIT=${DB_POOL_LIMIT:-10}
+      - DB_CONNECT_TIMEOUT=${DB_CONNECT_TIMEOUT:-10000}
+      - MOPH_ERP_BASE_URL=${MOPH_ERP_BASE_URL:-http://127.0.0.1:30012}
+      - MOPH_ERP_PATH_TEMPLATE=${MOPH_ERP_PATH_TEMPLATE:-/auto-submit/date/{date}}
+      - MOPH_ERP_ALLOWED_HOSTS=${MOPH_ERP_ALLOWED_HOSTS:-}
+      - MOPH_ERP_TIMEOUT_MS=${MOPH_ERP_TIMEOUT_MS:-60000}
+      - CONFIG_SECRET=${CONFIG_SECRET:-}
+    volumes:
+      # เก็บ SQL Query ที่แก้ไข, DB Config, MOPH API Config และประวัติการส่งแบบ Persistent
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

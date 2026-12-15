@@ -1,0 +1,89 @@
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+
+const authRoutes = require('./routes/authRoutes');
+const extractRoutes = require('./routes/extractRoutes');
+const queryRoutes = require('./routes/queryRoutes');
+const dbRoutes = require('./routes/dbRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+const mophRoutes = require('./routes/mophRoutes');
+const {
+  isAuthEnabled,
+  requireAuth,
+  securityHeaders,
+  createRateLimiter,
+  buildCorsOptions
+} = require('./middleware/security');
+const { closePool } = require('./db/poolManager');
+const { getTodayBangkok } = require('./utils/validators');
+const { getMophConfig } = require('./services/mophService');
+
+const PORT = Number(process.env.PORT || 3000);
+const app = express();
+
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
+
+app.use(securityHeaders);
+app.use(cors(buildCorsOptions()));
+app.use(express.json({ limit: '512kb' }));
+
+const apiRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: Number(process.env.API_RATE_LIMIT_PER_MIN || 120),
+  message: 'ส่งคำขอ API ถี่เกินกำหนด กรุณารอสักครู่'
+});
+
+// Public health check (minimal info — no internal URLs or credentials)
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'moph-erp-waiting-time-dashboard',
+    today: getTodayBangkok(),
+    authEnabled: isAuthEnabled(),
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Auth endpoints
+app.use('/api/auth', authRoutes);
+
+// Protected API Routes
+app.use('/api/extract', apiRateLimiter, requireAuth, extractRoutes);
+app.use('/api/queries', apiRateLimiter, requireAuth, queryRoutes);
+app.use('/api/db', apiRateLimiter, requireAuth, dbRoutes);
+app.use('/api/dashboard', apiRateLimiter, requireAuth, dashboardRoutes);
+app.use('/api/moph', apiRateLimiter, requireAuth, mophRoutes);
+
+// Static Frontend
+const publicDir = path.join(__dirname, '../public');
+app.use(express.static(publicDir));
+
+// Fallback to index.html for unknown non-API paths
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ ok: false, error: 'ไม่พบ API endpoint ที่เรียกใช้งาน' });
+  }
+  return res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+const server = app.listen(PORT, '0.0.0.0', () => {
+  const mophConfig = getMophConfig();
+  console.log(`[MOPH-ERP Dashboard] Listening on http://0.0.0.0:${PORT}`);
+  console.log(`[MOPH-ERP Dashboard] Auth protection: ${isAuthEnabled() ? 'ENABLED (ADMIN_PASSWORD set)' : 'DISABLED (set ADMIN_PASSWORD in .env for production!)'}`);
+  console.log(`[MOPH-ERP Dashboard] Target Auto-Submit URL: ${mophConfig.baseUrl}${mophConfig.pathTemplate}`);
+});
+
+async function shutdown(signal) {
+  console.log(`[MOPH-ERP Dashboard] Received ${signal}, shutting down...`);
+  server.close(async () => {
+    await closePool();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

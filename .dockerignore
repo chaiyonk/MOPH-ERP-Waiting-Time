@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+.env
+.env.*
+data
+.git
+.gitignore
+README.md
+SECURITY.md
+DEPLOY.md
+LICENSE

@@ -1,0 +1,160 @@
+const { getPool } = require('../db/poolManager');
+const { loadQueries } = require('../config/store');
+const { STAGE_ORDER } = require('../config/defaultQueries');
+const { validateSafeSelectSql, countPlaceholders } = require('../utils/validators');
+
+async function extractStage(stageCode, dateStr) {
+  const queries = loadQueries();
+  const stageConfig = queries[stageCode];
+  if (!stageConfig) {
+    throw new Error(`ไม่พบบริการ stage_code: ${stageCode}`);
+  }
+
+  const check = validateSafeSelectSql(stageConfig.sql);
+  if (!check.valid) {
+    throw new Error(`SQL ของ ${stageCode} ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
+  }
+
+  const placeholderCount = countPlaceholders(check.cleanSql);
+  const selectParams = Array(placeholderCount).fill(dateStr);
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+
+  try {
+    await conn.beginTransaction();
+
+    // Clear existing rows strictly for this stage_code and date to prevent duplicates
+    const [deleteResult] = await conn.query(
+      `DELETE FROM visit_timestamp
+       WHERE stage_code = ?
+         AND DATE(COALESCE(d_update, time_start)) = ?`,
+      [stageCode, dateStr]
+    );
+
+    const insertSql = `INSERT INTO visit_timestamp
+      (vn, clinic_code, stage_code, detail, time_start, time_end, d_update)
+      ${check.cleanSql}`;
+
+    const [insertResult] = await conn.query(insertSql, selectParams);
+
+    await conn.commit();
+
+    return {
+      stage_code: stageCode,
+      label: stageConfig.label,
+      date: dateStr,
+      deletedRows: deleteResult.affectedRows || 0,
+      insertedRows: insertResult.affectedRows || 0,
+      durationMs: Date.now() - started
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function clearStage(stageCode, dateStr) {
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+
+  try {
+    await conn.beginTransaction();
+
+    const [deleteResult] = await conn.query(
+      `DELETE FROM visit_timestamp
+       WHERE stage_code = ?
+         AND DATE(COALESCE(d_update, time_start)) = ?`,
+      [stageCode, dateStr]
+    );
+
+    await conn.commit();
+
+    return {
+      stage_code: stageCode,
+      date: dateStr,
+      deletedRows: deleteResult.affectedRows || 0,
+      durationMs: Date.now() - started
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function extractAll(dateStr) {
+  const started = Date.now();
+  const results = [];
+  let totalInserted = 0;
+  let totalDeleted = 0;
+  let failedCount = 0;
+
+  for (const stage of STAGE_ORDER) {
+    try {
+      const res = await extractStage(stage, dateStr);
+      totalInserted += res.insertedRows;
+      totalDeleted += res.deletedRows;
+      results.push({ ok: true, ...res });
+    } catch (err) {
+      failedCount += 1;
+      results.push({
+        ok: false,
+        stage_code: stage,
+        date: dateStr,
+        error: err.message
+      });
+    }
+  }
+
+  return {
+    date: dateStr,
+    totalInserted,
+    totalDeleted,
+    failedCount,
+    durationMs: Date.now() - started,
+    results
+  };
+}
+
+async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
+  const queries = loadQueries();
+  const stageConfig = queries[stageCode];
+  if (!stageConfig) {
+    throw new Error(`ไม่พบบริการ stage_code: ${stageCode}`);
+  }
+
+  const sqlToRun = typeof sqlOverride === 'string' && sqlOverride.trim() ? sqlOverride : stageConfig.sql;
+  const check = validateSafeSelectSql(sqlToRun);
+  if (!check.valid) {
+    throw new Error(`SQL ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
+  }
+
+  const placeholderCount = countPlaceholders(check.cleanSql);
+  const params = Array(placeholderCount).fill(dateStr);
+  const pool = getPool();
+  const started = Date.now();
+
+  const previewSql = `SELECT * FROM (${check.cleanSql}) AS preview_sub LIMIT 10`;
+  const [rows, fields] = await pool.query(previewSql, params);
+
+  return {
+    stage_code: stageCode,
+    date: dateStr,
+    rowCount: rows.length,
+    columns: (fields || []).map((f) => f.name),
+    rows,
+    durationMs: Date.now() - started
+  };
+}
+
+module.exports = {
+  extractStage,
+  clearStage,
+  extractAll,
+  previewStageQuery
+};

@@ -1,0 +1,1189 @@
+const STAGE_ORDER = ['SCR', 'PE', 'LAB', 'XRAY', 'DRUG'];
+const SUPPORTS_NATIVE_SWITCH = 'switch' in HTMLInputElement.prototype;
+const COLLATIONS_BY_CHARSET = {
+  utf8mb4: ['utf8mb4_general_ci', 'utf8mb4_unicode_ci', 'utf8mb4_thai_520_w2', 'utf8mb4_bin'],
+  utf8: ['utf8_general_ci', 'utf8_unicode_ci', 'utf8_thai_520_w2', 'utf8_bin'],
+  tis620: ['tis620_thai_ci', 'tis620_bin'],
+  latin1: ['latin1_swedish_ci', 'latin1_general_ci', 'latin1_bin']
+};
+
+const state = {
+  date: '',
+  today: '',
+  authEnabled: false,
+  mophBaseUrl: 'http://127.0.0.1:30012',
+  mophPathTemplate: '/auto-submit/date/{date}',
+  mophTimeoutMs: 60000,
+  summary: null,
+  queries: {},
+  activeQueryStage: 'SCR',
+  rawPage: 1,
+  rawLimit: 50,
+  busyStages: new Set()
+};
+
+// DOM References
+const el = {
+  globalDate: document.getElementById('global-date'),
+  btnToday: document.getElementById('btn-today'),
+  dbStatusPill: document.getElementById('db-status-pill'),
+  dbStatusText: document.getElementById('db-status-text'),
+  btnLogout: document.getElementById('btn-logout'),
+
+  loginDialog: document.getElementById('login-dialog'),
+  loginForm: document.getElementById('login-form'),
+  loginUsername: document.getElementById('login-username'),
+  loginPassword: document.getElementById('login-password'),
+  loginError: document.getElementById('login-error'),
+  btnLoginSubmit: document.getElementById('btn-login-submit'),
+
+  mainTabs: Array.from(document.querySelectorAll('.main-tab')),
+  tabPanels: Array.from(document.querySelectorAll('.tab-panel')),
+
+  stageSwitchesGrid: document.getElementById('stage-switches-grid'),
+  btnExtractAll: document.getElementById('btn-extract-all'),
+  btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
+
+  kpiDistinctVn: document.getElementById('kpi-distinct-vn'),
+  kpiTotalRows: document.getElementById('kpi-total-rows'),
+  kpiAvgWait: document.getElementById('kpi-avg-wait'),
+  kpiMinMaxWait: document.getElementById('kpi-minmax-wait'),
+  kpiAnomalyCard: document.getElementById('kpi-anomaly-card'),
+  kpiAnomalyCount: document.getElementById('kpi-anomaly-count'),
+  kpiAnomalyDetail: document.getElementById('kpi-anomaly-detail'),
+
+  chartStage: document.getElementById('chart-stage'),
+  chartClinic: document.getElementById('chart-clinic'),
+
+  clinicSummaryMode: document.getElementById('clinic-summary-mode'),
+  colStageHeader: document.getElementById('col-stage-header'),
+  clinicSummaryTbody: document.getElementById('clinic-summary-tbody'),
+
+  filterStage: document.getElementById('filter-stage'),
+  filterClinic: document.getElementById('filter-clinic'),
+  filterAnomaly: document.getElementById('filter-anomaly'),
+  filterSearch: document.getElementById('filter-search'),
+  rawDataTbody: document.getElementById('raw-data-tbody'),
+  rawPaginationInfo: document.getElementById('raw-pagination-info'),
+  btnPrevPage: document.getElementById('btn-prev-page'),
+  btnNextPage: document.getElementById('btn-next-page'),
+
+  subtabBtns: Array.from(document.querySelectorAll('.subtab-btn')),
+  queryCustomBadge: document.getElementById('query-custom-badge'),
+  queryStageDesc: document.getElementById('query-stage-desc'),
+  queryUpdatedAt: document.getElementById('query-updated-at'),
+  sqlEditor: document.getElementById('sql-editor-textarea'),
+  btnPreviewSql: document.getElementById('btn-preview-sql'),
+  btnSaveSql: document.getElementById('btn-save-sql'),
+  btnResetSql: document.getElementById('btn-reset-sql'),
+  previewMeta: document.getElementById('preview-meta'),
+  previewError: document.getElementById('preview-error'),
+  previewThead: document.getElementById('preview-thead'),
+  previewTbody: document.getElementById('preview-tbody'),
+
+  dbConfigForm: document.getElementById('db-config-form'),
+  dbHost: document.getElementById('db-host'),
+  dbPort: document.getElementById('db-port'),
+  dbDatabase: document.getElementById('db-database'),
+  dbUser: document.getElementById('db-user'),
+  dbPassword: document.getElementById('db-password'),
+  dbCharset: document.getElementById('db-charset'),
+  dbCollation: document.getElementById('db-collation'),
+  dbPoolLimit: document.getElementById('db-pool-limit'),
+  dbTimeout: document.getElementById('db-timeout'),
+  dbPasswordBadge: document.getElementById('db-password-badge'),
+  dbUpdatedAt: document.getElementById('db-updated-at'),
+  btnTestDb: document.getElementById('btn-test-db'),
+  btnSaveDb: document.getElementById('btn-save-db'),
+  dbTestResult: document.getElementById('db-test-result'),
+
+  mophConfigForm: document.getElementById('moph-config-form'),
+  mophBaseUrlInput: document.getElementById('moph-base-url'),
+  mophPathTemplateInput: document.getElementById('moph-path-template'),
+  mophTimeoutInput: document.getElementById('moph-timeout-ms'),
+  mophApiBadge: document.getElementById('moph-api-badge'),
+  mophApiUpdatedAt: document.getElementById('moph-api-updated-at'),
+  btnSaveMophApi: document.getElementById('btn-save-moph-api'),
+  btnResetMophApi: document.getElementById('btn-reset-moph-api'),
+
+  btnSubmitMoph: document.getElementById('btn-submit-moph'),
+  submitTargetUrl: document.getElementById('submit-target-url'),
+  submitAnomalyWarning: document.getElementById('submit-anomaly-warning'),
+  submitStageSummary: document.getElementById('submit-stage-summary'),
+  submitLatestResult: document.getElementById('submit-latest-result'),
+  submitResStatus: document.getElementById('submit-res-status'),
+  submitResDuration: document.getElementById('submit-res-duration'),
+  submitResBody: document.getElementById('submit-res-body'),
+  btnRefreshHistory: document.getElementById('btn-refresh-history'),
+  historyTbody: document.getElementById('history-tbody'),
+
+  confirmDialog: document.getElementById('confirm-dialog'),
+  confirmTitle: document.getElementById('confirm-title'),
+  confirmMessage: document.getElementById('confirm-message'),
+  toastContainer: document.getElementById('toast-container')
+};
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtNum(n, digits = 0) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '-';
+  return Number(n).toLocaleString('th-TH', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  });
+}
+
+function fmtDateTime(isoOrSql) {
+  if (!isoOrSql) return '-';
+  const d = new Date(isoOrSql);
+  if (Number.isNaN(d.getTime())) return String(isoOrSql);
+  return d.toLocaleString('th-TH', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+function showToast(message, type = 'info') {
+  const node = document.createElement('div');
+  node.className = `toast ${type === 'error' ? 'toast-error' : type === 'warning' ? 'toast-warning' : ''}`;
+  node.textContent = message;
+  el.toastContainer.appendChild(node);
+  setTimeout(() => node.remove(), 4500);
+}
+
+function confirmAction(title, message) {
+  return new Promise((resolve) => {
+    el.confirmTitle.textContent = title;
+    el.confirmMessage.textContent = message;
+    const onClose = () => {
+      el.confirmDialog.removeEventListener('close', onClose);
+      resolve(el.confirmDialog.returnValue === 'confirm');
+    };
+    el.confirmDialog.addEventListener('close', onClose);
+    el.confirmDialog.showModal();
+  });
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  let payload = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = { ok: false, error: `HTTP ${res.status}` };
+  }
+  if (!res.ok || payload?.ok === false) {
+    if (res.status === 401 && payload?.authRequired) {
+      openLoginDialog();
+    }
+    const err = new Error(payload?.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.payload = payload;
+    throw err;
+  }
+  return payload;
+}
+
+/* ==================== TABS ==================== */
+function activateMainTab(tabBtn) {
+  const targetPanelId = tabBtn.dataset.panel;
+  el.mainTabs.forEach((btn) => {
+    const selected = btn === tabBtn;
+    btn.setAttribute('aria-selected', String(selected));
+    btn.tabIndex = selected ? 0 : -1;
+  });
+  el.tabPanels.forEach((panel) => {
+    const active = panel.id === targetPanelId;
+    panel.hidden = !active;
+  });
+  tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+  if (targetPanelId === 'panel-submit') {
+    loadMophConfig();
+    updateSubmitPreview();
+    loadSubmitHistory();
+  }
+}
+
+el.mainTabs.forEach((tab, idx) => {
+  tab.addEventListener('click', () => activateMainTab(tab));
+  tab.addEventListener('keydown', (e) => {
+    let nextIdx = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % el.mainTabs.length;
+    if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + el.mainTabs.length) % el.mainTabs.length;
+    if (e.key === 'Home') nextIdx = 0;
+    if (e.key === 'End') nextIdx = el.mainTabs.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      el.mainTabs[nextIdx].focus();
+      activateMainTab(el.mainTabs[nextIdx]);
+    }
+  });
+});
+
+// Sync tab when browser find-in-page reveals a hidden="until-found" panel
+el.tabPanels.forEach((panel) => {
+  panel.addEventListener('beforematch', () => {
+    const matchingTab = el.mainTabs.find((t) => t.dataset.panel === panel.id);
+    if (matchingTab) activateMainTab(matchingTab);
+  });
+});
+
+/* ==================== DB STATUS & CONFIG ==================== */
+function populateCollationOptions(charset, selectedCollation = '') {
+  const list = COLLATIONS_BY_CHARSET[charset] || COLLATIONS_BY_CHARSET.utf8mb4;
+  const options = list.includes(selectedCollation) || !selectedCollation
+    ? list
+    : [selectedCollation, ...list];
+  el.dbCollation.innerHTML = options
+    .map((col) => `<option value="${escapeHtml(col)}">${escapeHtml(col)}</option>`)
+    .join('');
+  el.dbCollation.value = options.includes(selectedCollation) ? selectedCollation : options[0];
+}
+
+el.dbCharset.addEventListener('change', () => {
+  populateCollationOptions(el.dbCharset.value);
+});
+
+function setDbPill(connected, label) {
+  el.dbStatusPill.className = `status-pill ${connected ? 'status-ok' : 'status-err'}`;
+  el.dbStatusText.textContent = label;
+}
+
+async function loadDbConfig() {
+  try {
+    const { data } = await apiFetch('/api/db/config');
+    el.dbHost.value = data.host || '';
+    el.dbPort.value = data.port || 3306;
+    el.dbDatabase.value = data.database || '';
+    el.dbUser.value = data.user || '';
+    el.dbPassword.value = '';
+    el.dbCharset.value = data.charset || 'utf8mb4';
+    populateCollationOptions(el.dbCharset.value, data.collation || '');
+    el.dbPoolLimit.value = data.connectionLimit || 10;
+    el.dbTimeout.value = data.connectTimeout || 10000;
+    el.dbPasswordBadge.textContent = data.hasPassword ? 'บันทึกรหัสผ่านแล้ว (ซ่อน)' : 'ไม่ได้ตั้งรหัสผ่าน';
+    el.dbPasswordBadge.className = `badge ${data.hasPassword ? 'badge-success' : 'badge-neutral'}`;
+    el.dbUpdatedAt.textContent = data.updatedAt ? `อัปเดตล่าสุด: ${fmtDateTime(data.updatedAt)}` : '';
+  } catch (err) {
+    showToast(`โหลดการตั้งค่า DB ไม่สำเร็จ: ${err.message}`, 'error');
+  }
+}
+
+async function checkDbHealthSilent() {
+  try {
+    const { data } = await apiFetch('/api/db/test', { method: 'POST', body: '{}' });
+    setDbPill(true, `MariaDB ${data.version.split('-')[0]} (${data.latencyMs}ms)`);
+  } catch {
+    setDbPill(false, 'ยังไม่เชื่อมต่อ MariaDB');
+  }
+}
+
+el.btnTestDb.addEventListener('click', async () => {
+  el.btnTestDb.disabled = true;
+  el.dbTestResult.hidden = true;
+  try {
+    const body = {
+      host: el.dbHost.value.trim(),
+      port: Number(el.dbPort.value || 3306),
+      database: el.dbDatabase.value.trim(),
+      user: el.dbUser.value.trim(),
+      password: el.dbPassword.value,
+      charset: el.dbCharset.value,
+      collation: el.dbCollation.value,
+      connectTimeout: Number(el.dbTimeout.value || 10000)
+    };
+    const { data } = await apiFetch('/api/db/test', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+    el.dbTestResult.className = 'alert alert-success';
+    el.dbTestResult.innerHTML = `
+      <strong>เชื่อมต่อสำเร็จ!</strong>
+      เวอร์ชัน: <code>${escapeHtml(data.version)}</code> |
+      ฐานข้อมูล: <code>${escapeHtml(data.database)}</code> |
+      DB: <code>${escapeHtml(data.dbCharset || '-')} (${escapeHtml(data.dbCollation || '-')})</code> |
+      Conn: <code>${escapeHtml(data.clientCharset || '-')} (${escapeHtml(data.connCollation || '-')})</code> |
+      เวลาตอบสนอง: <strong>${data.latencyMs} ms</strong> |
+      ตาราง <code>visit_timestamp</code>: ${data.hasVisitTimestampTable ? '<strong>พร้อมใช้งาน</strong>' : '<strong class="text-danger">ไม่พบตาราง</strong>'}
+    `;
+    el.dbTestResult.hidden = false;
+    setDbPill(true, `MariaDB ${data.version.split('-')[0]} (${data.latencyMs}ms)`);
+  } catch (err) {
+    el.dbTestResult.className = 'alert alert-danger';
+    el.dbTestResult.textContent = `เชื่อมต่อไม่สำเร็จ: ${err.message}`;
+    el.dbTestResult.hidden = false;
+    setDbPill(false, 'เชื่อมต่อ MariaDB ล้มเหลว');
+  } finally {
+    el.btnTestDb.disabled = false;
+  }
+});
+
+el.dbConfigForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  el.btnSaveDb.disabled = true;
+  try {
+    const body = {
+      host: el.dbHost.value.trim(),
+      port: Number(el.dbPort.value || 3306),
+      database: el.dbDatabase.value.trim(),
+      user: el.dbUser.value.trim(),
+      password: el.dbPassword.value,
+      charset: el.dbCharset.value,
+      collation: el.dbCollation.value,
+      connectionLimit: Number(el.dbPoolLimit.value || 10),
+      connectTimeout: Number(el.dbTimeout.value || 10000)
+    };
+    const res = await apiFetch('/api/db/config', {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    });
+    showToast(res.message || 'บันทึกการตั้งค่า DB สำเร็จ');
+    await loadDbConfig();
+    await checkDbHealthSilent();
+    await loadDashboard();
+  } catch (err) {
+    showToast(`บันทึกการตั้งค่าไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    el.btnSaveDb.disabled = false;
+  }
+});
+
+/* ==================== DASHBOARD & EXTRACT ==================== */
+function renderStageSwitches(stages) {
+  const list = stages || STAGE_ORDER.map((code) => ({
+    stage_code: code,
+    label: state.queries[code]?.label || code,
+    active: false,
+    total_rows: 0,
+    avg_wait_min: null,
+    anomaly_count: 0
+  }));
+
+  el.stageSwitchesGrid.innerHTML = list.map((st) => {
+    const isBusy = state.busyStages.has(st.stage_code);
+    const routePath = `/api/extract/${st.stage_code.toLowerCase()}`;
+    const fallbackClass = SUPPORTS_NATIVE_SWITCH ? '' : 'switch-fallback';
+    const roleAttr = SUPPORTS_NATIVE_SWITCH ? '' : 'role="switch"';
+
+    return `
+      <div class="stage-card ${st.active ? 'is-active' : ''} ${isBusy ? 'is-busy' : ''}">
+        <div class="stage-card-top">
+          <div>
+            <span class="stage-code-tag">${escapeHtml(st.stage_code)}</span>
+            <div class="stage-name">${escapeHtml(st.label)}</div>
+            <div class="stage-route">POST ${routePath}</div>
+          </div>
+          <label class="switch-label" title="เปิดเพื่อดึงข้อมูล / ปิดเพื่อล้างข้อมูลจุดบริการ ${st.stage_code}">
+            <span class="sr-only">สลับสถานะข้อมูล ${escapeHtml(st.stage_code)}</span>
+            <input
+              type="checkbox"
+              switch
+              ${roleAttr}
+              class="stage-switch-input ${fallbackClass}"
+              data-stage="${st.stage_code}"
+              ${st.active ? 'checked' : ''}
+              ${isBusy ? 'disabled' : ''}
+            >
+          </label>
+        </div>
+        <div class="stage-metrics">
+          <span>ข้อมูล: <strong>${fmtNum(st.total_rows)}</strong> แถว</span>
+          <span>เฉลี่ย: <strong>${st.avg_wait_min !== null ? `${fmtNum(st.avg_wait_min, 1)} น.` : '-'}</strong></span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  el.stageSwitchesGrid.querySelectorAll('.stage-switch-input').forEach((input) => {
+    input.addEventListener('change', async () => {
+      const stage = input.dataset.stage;
+      const wantOn = input.checked;
+
+      if (!wantOn) {
+        const ok = await confirmAction(
+          `ล้างข้อมูลจุดบริการ ${stage}?`,
+          `ระบบจะลบข้อมูลเฉพาะ stage_code = '${stage}' ของวันที่ ${state.date} ออกจากตาราง visit_timestamp เท่านั้น`
+        );
+        if (!ok) {
+          input.checked = true;
+          return;
+        }
+        await runClearStage(stage);
+      } else {
+        await runExtractStage(stage);
+      }
+    });
+  });
+}
+
+async function runExtractStage(stage) {
+  state.busyStages.add(stage);
+  renderStageSwitches(state.summary?.stages);
+  try {
+    const endpoint = `/api/extract/${stage.toLowerCase()}`;
+    const { data } = await apiFetch(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ date: state.date })
+    });
+    showToast(`ดึงข้อมูล ${stage} สำเร็จ: เพิ่ม ${fmtNum(data.insertedRows)} แถว (${data.durationMs} ms)`);
+  } catch (err) {
+    showToast(`ดึงข้อมูล ${stage} ล้มเหลว: ${err.message}`, 'error');
+  } finally {
+    state.busyStages.delete(stage);
+    await loadDashboard();
+  }
+}
+
+async function runClearStage(stage) {
+  state.busyStages.add(stage);
+  renderStageSwitches(state.summary?.stages);
+  try {
+    const { data } = await apiFetch(`/api/extract/${stage.toLowerCase()}?date=${encodeURIComponent(state.date)}`, {
+      method: 'DELETE'
+    });
+    showToast(`ล้างข้อมูล ${stage} วันที่ ${state.date} แล้ว (${fmtNum(data.deletedRows)} แถว)`, 'warning');
+  } catch (err) {
+    showToast(`ล้างข้อมูล ${stage} ล้มเหลว: ${err.message}`, 'error');
+  } finally {
+    state.busyStages.delete(stage);
+    await loadDashboard();
+  }
+}
+
+el.btnExtractAll.addEventListener('click', async () => {
+  el.btnExtractAll.disabled = true;
+  STAGE_ORDER.forEach((s) => state.busyStages.add(s));
+  renderStageSwitches(state.summary?.stages);
+  try {
+    const { data } = await apiFetch('/api/extract/all', {
+      method: 'POST',
+      body: JSON.stringify({ date: state.date })
+    });
+    if (data.failedCount > 0) {
+      showToast(`ดึงข้อมูลเสร็จสิ้นบางส่วน: เพิ่ม ${fmtNum(data.totalInserted)} แถว (ล้มเหลว ${data.failedCount} จุดบริการ)`, 'warning');
+    } else {
+      showToast(`ดึงข้อมูลครบทั้ง 5 จุดบริการสำเร็จ: รวม ${fmtNum(data.totalInserted)} แถว (${data.durationMs} ms)`);
+    }
+  } catch (err) {
+    showToast(`ดึงข้อมูลทั้งหมดล้มเหลว: ${err.message}`, 'error');
+  } finally {
+    state.busyStages.clear();
+    el.btnExtractAll.disabled = false;
+    await loadDashboard();
+  }
+});
+
+el.btnRefreshDashboard.addEventListener('click', () => loadDashboard());
+
+/* ==================== CHARTS (OFFLINE SVG) ==================== */
+function renderStageChart(stages) {
+  if (!stages || !stages.some((s) => s.total_rows > 0)) {
+    el.chartStage.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลในตาราง visit_timestamp สำหรับวันที่เลือก</div>';
+    return;
+  }
+
+  const maxVal = Math.max(
+    10,
+    ...stages.map((s) => Math.max(s.avg_wait_min || 0, s.max_wait_min || 0))
+  );
+  const W = 540;
+  const H = 240;
+  const pad = { top: 24, right: 16, bottom: 42, left: 46 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const groupW = plotW / stages.length;
+
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+    const y = pad.top + plotH * (1 - t);
+    const val = Math.round(maxVal * t);
+    return `
+      <line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+      <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${val}</text>
+    `;
+  }).join('');
+
+  const bars = stages.map((st, i) => {
+    const cx = pad.left + i * groupW + groupW / 2;
+    const avg = st.avg_wait_min || 0;
+    const max = st.max_wait_min || 0;
+    const avgH = (avg / maxVal) * plotH;
+    const maxH = (max / maxVal) * plotH;
+    const barW = Math.min(26, groupW * 0.28);
+
+    return `
+      <g>
+        <rect x="${cx - barW - 2}" y="${pad.top + plotH - avgH}" width="${barW}" height="${avgH}" rx="4" fill="#0d7a6f">
+          <title>${st.stage_code} เฉลี่ย: ${fmtNum(avg, 1)} นาที</title>
+        </rect>
+        <rect x="${cx + 2}" y="${pad.top + plotH - maxH}" width="${barW}" height="${maxH}" rx="4" fill="#93c5fd">
+          <title>${st.stage_code} สูงสุด: ${fmtNum(max, 1)} นาที</title>
+        </rect>
+        <text x="${cx - barW / 2 - 2}" y="${pad.top + plotH - avgH - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="#0d7a6f">${avg ? fmtNum(avg, 0) : ''}</text>
+        <text x="${cx}" y="${H - 18}" text-anchor="middle" font-size="12" font-weight="700" fill="#1e293b">${st.stage_code}</text>
+        <text x="${cx}" y="${H - 4}" text-anchor="middle" font-size="10" fill="#64748b">${fmtNum(st.distinct_vn)} VN</text>
+      </g>
+    `;
+  }).join('');
+
+  el.chartStage.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="กราฟแท่งเวลารอคอยเฉลี่ยและสูงสุดแยกตามจุดบริการ">
+      ${gridLines}
+      ${bars}
+      <g transform="translate(${pad.left}, 8)">
+        <rect width="10" height="10" rx="2" fill="#0d7a6f"/>
+        <text x="14" y="9" font-size="11" fill="#334155">เฉลี่ย (นาที)</text>
+        <rect x="96" width="10" height="10" rx="2" fill="#93c5fd"/>
+        <text x="110" y="9" font-size="11" fill="#334155">สูงสุด (นาที)</text>
+      </g>
+    </svg>
+  `;
+}
+
+function renderClinicChart(clinics) {
+  if (!clinics || clinics.length === 0) {
+    el.chartClinic.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลคลินิกสำหรับวันที่เลือก</div>';
+    return;
+  }
+
+  const top = clinics.slice(0, 12);
+  const maxAvg = Math.max(10, ...top.map((c) => c.avg_wait_min || 0));
+  const rowH = 26;
+  const W = 540;
+  const H = Math.max(220, top.length * rowH + 34);
+  const labelW = 74;
+  const rightPad = 95;
+  const plotW = W - labelW - rightPad;
+
+  const rowsSvg = top.map((c, idx) => {
+    const y = 20 + idx * rowH;
+    const avg = c.avg_wait_min || 0;
+    const barW = Math.max(2, (avg / maxAvg) * plotW);
+    const fill = c.anomaly_count > 0 ? '#f59e0b' : '#1d63b8';
+
+    return `
+      <g>
+        <text x="${labelW - 8}" y="${y + 14}" text-anchor="end" font-size="11" font-weight="700" fill="#1e293b">${escapeHtml(c.clinic_code)}</text>
+        <rect x="${labelW}" y="${y + 3}" width="${barW}" height="15" rx="4" fill="${fill}">
+          <title>คลินิก ${escapeHtml(c.clinic_code)}: เฉลี่ย ${fmtNum(avg, 1)} นาที (${fmtNum(c.distinct_vn)} VN)</title>
+        </rect>
+        <text x="${labelW + barW + 6}" y="${y + 14}" font-size="11" fill="#334155">${fmtNum(avg, 1)} น. (${fmtNum(c.distinct_vn)} VN)</text>
+      </g>
+    `;
+  }).join('');
+
+  el.chartClinic.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="กราฟเวลารอคอยเฉลี่ยแยกตามคลินิก">
+      ${rowsSvg}
+    </svg>
+  `;
+}
+
+function renderClinicSummaryTable() {
+  const summary = state.summary;
+  const mode = el.clinicSummaryMode.value;
+  const showStage = mode === 'clinic_stage';
+  el.colStageHeader.hidden = !showStage;
+
+  const rows = showStage ? summary?.clinicStages || [] : summary?.clinics || [];
+  if (rows.length === 0) {
+    el.clinicSummaryTbody.innerHTML = `<tr><td colspan="${showStage ? 8 : 7}" class="empty-cell">ไม่พบข้อมูลสำหรับวันที่ ${escapeHtml(state.date)}</td></tr>`;
+    return;
+  }
+
+  el.clinicSummaryTbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td data-label="Clinic Code"><strong>${escapeHtml(r.clinic_code)}</strong></td>
+      ${showStage ? `<td data-label="Stage"><span class="badge badge-info">${escapeHtml(r.stage_code)}</span></td>` : ''}
+      <td data-label="จำนวน VN" class="num">${fmtNum(r.distinct_vn)}</td>
+      <td data-label="จำนวนแถว" class="num">${fmtNum(r.total_rows)}</td>
+      <td data-label="เฉลี่ย (นาที)" class="num">${fmtNum(r.avg_wait_min, 2)}</td>
+      <td data-label="ต่ำสุด (นาที)" class="num">${fmtNum(r.min_wait_min, 2)}</td>
+      <td data-label="สูงสุด (นาที)" class="num">${fmtNum(r.max_wait_min, 2)}</td>
+      <td data-label="ผิดปกติ" class="num">
+        ${r.anomaly_count > 0 ? `<span class="badge badge-danger">${fmtNum(r.anomaly_count)}</span>` : '<span class="badge badge-success">0</span>'}
+      </td>
+    </tr>
+  `).join('');
+}
+
+el.clinicSummaryMode.addEventListener('change', renderClinicSummaryTable);
+
+async function loadDashboard() {
+  try {
+    const { data } = await apiFetch(`/api/dashboard/summary?date=${encodeURIComponent(state.date)}`);
+    state.summary = data;
+
+    // KPIs
+    el.kpiDistinctVn.textContent = fmtNum(data.overall.distinct_vn);
+    el.kpiTotalRows.textContent = `รวมทั้งหมด ${fmtNum(data.overall.total_rows)} รายการ`;
+    el.kpiAvgWait.textContent = data.overall.avg_wait_min !== null ? fmtNum(data.overall.avg_wait_min, 2) : '-';
+    el.kpiMinMaxWait.textContent =
+      data.overall.min_wait_min !== null
+        ? `${fmtNum(data.overall.min_wait_min, 1)} / ${fmtNum(data.overall.max_wait_min, 1)}`
+        : '-';
+    el.kpiAnomalyCount.textContent = fmtNum(data.overall.anomaly_count);
+    el.kpiAnomalyDetail.textContent = `NULL: ${fmtNum(data.overall.null_time_count)} | ติดลบ: ${fmtNum(data.overall.negative_time_count)}`;
+
+    // Populate clinic filter options
+    const prevClinic = el.filterClinic.value;
+    el.filterClinic.innerHTML =
+      '<option value="">ทุกคลินิก</option>' +
+      data.clinics
+        .map((c) => `<option value="${escapeHtml(c.clinic_code)}">${escapeHtml(c.clinic_code)} (${fmtNum(c.distinct_vn)} VN)</option>`)
+        .join('');
+    el.filterClinic.value = prevClinic;
+
+    renderStageSwitches(data.stages);
+    renderStageChart(data.stages);
+    renderClinicChart(data.clinics);
+    renderClinicSummaryTable();
+    updateSubmitPreview();
+    await loadRawRecords();
+  } catch (err) {
+    renderStageSwitches(null);
+    el.clinicSummaryTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
+    el.rawDataTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">กรุณาตรวจสอบการเชื่อมต่อ MariaDB ในแท็บ "เชื่อมต่อ MariaDB"</td></tr>`;
+  }
+}
+
+async function loadRawRecords() {
+  const params = new URLSearchParams({
+    date: state.date,
+    page: String(state.rawPage),
+    limit: String(state.rawLimit)
+  });
+  if (el.filterStage.value) params.set('stage', el.filterStage.value);
+  if (el.filterClinic.value) params.set('clinic', el.filterClinic.value);
+  if (el.filterAnomaly.checked) params.set('anomalyOnly', 'true');
+  if (el.filterSearch.value.trim()) params.set('search', el.filterSearch.value.trim());
+
+  try {
+    const { data } = await apiFetch(`/api/dashboard/raw?${params.toString()}`);
+    if (data.rows.length === 0) {
+      el.rawDataTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">ไม่พบรายการข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
+    } else {
+      el.rawDataTbody.innerHTML = data.rows.map((r) => {
+        const flagBadge =
+          r.status_flag === 'OK'
+            ? '<span class="badge badge-success">ปกติ</span>'
+            : r.status_flag === 'NULL_TIME'
+              ? '<span class="badge badge-danger">เวลา NULL</span>'
+              : '<span class="badge badge-danger">เวลาติดลบ</span>';
+
+        return `
+          <tr class="${r.is_anomaly ? 'row-anomaly' : ''}">
+            <td data-label="VN"><code>${escapeHtml(r.vn)}</code></td>
+            <td data-label="Clinic">${escapeHtml(r.clinic_code || '-')}</td>
+            <td data-label="Stage"><span class="badge badge-info">${escapeHtml(r.stage_code)}</span></td>
+            <td data-label="รายละเอียด">${escapeHtml(r.detail || '-')}</td>
+            <td data-label="Time Start">${escapeHtml(r.time_start || 'NULL')}</td>
+            <td data-label="Time End">${escapeHtml(r.time_end || 'NULL')}</td>
+            <td data-label="รอคอย (นาที)" class="num">${r.wait_min !== null ? fmtNum(r.wait_min, 2) : '-'}</td>
+            <td data-label="สถานะ">${flagBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    el.rawPaginationInfo.textContent = `หน้า ${data.page} / ${data.totalPages} (ทั้งหมด ${fmtNum(data.total)} รายการ)`;
+    el.btnPrevPage.disabled = data.page <= 1;
+    el.btnNextPage.disabled = data.page >= data.totalPages;
+  } catch (err) {
+    el.rawDataTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">เกิดข้อผิดพลาด: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+[el.filterStage, el.filterClinic, el.filterAnomaly].forEach((node) => {
+  node.addEventListener('change', () => {
+    state.rawPage = 1;
+    loadRawRecords();
+  });
+});
+
+let searchTimer = null;
+el.filterSearch.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.rawPage = 1;
+    loadRawRecords();
+  }, 300);
+});
+
+el.btnPrevPage.addEventListener('click', () => {
+  if (state.rawPage > 1) {
+    state.rawPage -= 1;
+    loadRawRecords();
+  }
+});
+
+el.btnNextPage.addEventListener('click', () => {
+  state.rawPage += 1;
+  loadRawRecords();
+});
+
+el.kpiAnomalyCard.addEventListener('click', () => {
+  el.filterAnomaly.checked = !el.filterAnomaly.checked;
+  state.rawPage = 1;
+  loadRawRecords();
+  el.rawDataTbody.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+/* ==================== QUERY EDITOR ==================== */
+async function loadQueries() {
+  try {
+    const { data } = await apiFetch('/api/queries');
+    state.queries = data;
+    selectQueryStage(state.activeQueryStage);
+  } catch (err) {
+    showToast(`โหลด SQL Query ไม่สำเร็จ: ${err.message}`, 'error');
+  }
+}
+
+function selectQueryStage(stage) {
+  state.activeQueryStage = stage;
+  el.subtabBtns.forEach((btn) => {
+    btn.setAttribute('aria-selected', String(btn.dataset.stage === stage));
+  });
+  const q = state.queries[stage];
+  if (!q) return;
+
+  el.sqlEditor.value = q.sql || '';
+  el.queryStageDesc.textContent = q.description || '';
+  el.queryUpdatedAt.textContent = q.updatedAt ? `แก้ไขล่าสุด: ${fmtDateTime(q.updatedAt)}` : 'ใช้ค่าเริ่มต้นจากระบบ';
+  el.queryCustomBadge.textContent = q.isCustom ? 'Custom SQL' : 'Default SQL';
+  el.queryCustomBadge.className = `badge ${q.isCustom ? 'badge-warning' : 'badge-neutral'}`;
+  el.previewError.hidden = true;
+}
+
+el.subtabBtns.forEach((btn) => {
+  btn.addEventListener('click', () => selectQueryStage(btn.dataset.stage));
+});
+
+// Support Tab key inside SQL textarea
+el.sqlEditor.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = el.sqlEditor.selectionStart;
+    const end = el.sqlEditor.selectionEnd;
+    el.sqlEditor.value = el.sqlEditor.value.substring(0, start) + '  ' + el.sqlEditor.value.substring(end);
+    el.sqlEditor.selectionStart = el.sqlEditor.selectionEnd = start + 2;
+  }
+});
+
+el.btnPreviewSql.addEventListener('click', async () => {
+  const stage = state.activeQueryStage;
+  el.btnPreviewSql.disabled = true;
+  el.previewError.hidden = true;
+  el.previewMeta.textContent = 'กำลังรัน Preview (LIMIT 10)...';
+
+  try {
+    const { data } = await apiFetch(`/api/queries/${stage.toLowerCase()}/preview`, {
+      method: 'POST',
+      body: JSON.stringify({
+        date: state.date,
+        sql: el.sqlEditor.value
+      })
+    });
+    el.previewMeta.textContent = `พบ ${data.rowCount} แถว (LIMIT 10) สำหรับวันที่ ${data.date} ใช้เวลา ${data.durationMs} ms`;
+
+    if (!data.columns.length) {
+      el.previewThead.innerHTML = '';
+      el.previewTbody.innerHTML = '<tr><td class="empty-cell">ไม่พบคอลัมน์ผลลัพธ์</td></tr>';
+    } else {
+      el.previewThead.innerHTML = `<tr>${data.columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
+      if (data.rows.length === 0) {
+        el.previewTbody.innerHTML = `<tr><td colspan="${data.columns.length}" class="empty-cell">Query ทำงานถูกต้อง แต่ไม่พบข้อมูลในวันที่ ${escapeHtml(data.date)}</td></tr>`;
+      } else {
+        el.previewTbody.innerHTML = data.rows
+          .map(
+            (row) =>
+              `<tr>${data.columns
+                .map((c) => `<td data-label="${escapeHtml(c)}">${escapeHtml(row[c] ?? 'NULL')}</td>`)
+                .join('')}</tr>`
+          )
+          .join('');
+      }
+    }
+  } catch (err) {
+    el.previewError.textContent = `Preview ล้มเหลว: ${err.message}`;
+    el.previewError.hidden = false;
+    el.previewMeta.textContent = 'เกิดข้อผิดพลาดในการทดสอบ Query';
+  } finally {
+    el.btnPreviewSql.disabled = false;
+  }
+});
+
+el.btnSaveSql.addEventListener('click', async () => {
+  const stage = state.activeQueryStage;
+  el.btnSaveSql.disabled = true;
+  try {
+    const res = await apiFetch(`/api/queries/${stage.toLowerCase()}`, {
+      method: 'PUT',
+      body: JSON.stringify({ sql: el.sqlEditor.value })
+    });
+    state.queries[stage] = res.data;
+    selectQueryStage(stage);
+    showToast(res.message || `บันทึก SQL ของ ${stage} เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast(`บันทึก SQL ไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    el.btnSaveSql.disabled = false;
+  }
+});
+
+el.btnResetSql.addEventListener('click', async () => {
+  const stage = state.activeQueryStage;
+  const ok = await confirmAction(
+    `กู้คืน SQL เริ่มต้นของ ${stage}?`,
+    `การแก้ไขที่บันทึกไว้สำหรับจุดบริการ ${stage} จะถูกแทนที่ด้วย SQL เริ่มต้นของระบบ`
+  );
+  if (!ok) return;
+
+  try {
+    const res = await apiFetch(`/api/queries/${stage.toLowerCase()}/reset`, {
+      method: 'POST'
+    });
+    state.queries[stage] = res.data;
+    selectQueryStage(stage);
+    showToast(res.message || `กู้คืน SQL เริ่มต้นของ ${stage} แล้ว`);
+  } catch (err) {
+    showToast(`กู้คืน SQL ไม่สำเร็จ: ${err.message}`, 'error');
+  }
+});
+
+/* ==================== AUTO-SUBMIT MOPH-ERP ==================== */
+function resolveSubmitUrl(baseUrl, pathTemplate, dateStr) {
+  const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const cleanPath = String(pathTemplate || '/auto-submit/date/{date}').trim();
+  return `${cleanBase}${cleanPath.replace(/\{(?:date|YYYY-MM-DD)\}/g, dateStr)}`;
+}
+
+async function loadMophConfig() {
+  try {
+    const { data } = await apiFetch('/api/moph/config');
+    state.mophBaseUrl = data.baseUrl;
+    state.mophPathTemplate = data.pathTemplate || '/auto-submit/date/{date}';
+    state.mophTimeoutMs = data.timeoutMs || 60000;
+
+    el.mophBaseUrlInput.value = state.mophBaseUrl;
+    el.mophPathTemplateInput.value = state.mophPathTemplate;
+    el.mophTimeoutInput.value = state.mophTimeoutMs;
+    el.mophApiBadge.textContent = data.isCustom ? 'Custom API' : 'Default API';
+    el.mophApiBadge.className = `badge ${data.isCustom ? 'badge-warning' : 'badge-neutral'}`;
+    el.mophApiUpdatedAt.textContent = data.updatedAt
+      ? `แก้ไขล่าสุด: ${fmtDateTime(data.updatedAt)}`
+      : 'ใช้ค่าเริ่มต้นจากระบบ';
+    updateSubmitPreview();
+  } catch (err) {
+    showToast(`โหลดการตั้งค่า MOPH-ERP API ไม่สำเร็จ: ${err.message}`, 'error');
+  }
+}
+
+el.mophBaseUrlInput.addEventListener('input', () => {
+  el.submitTargetUrl.textContent = resolveSubmitUrl(
+    el.mophBaseUrlInput.value,
+    el.mophPathTemplateInput.value,
+    state.date
+  );
+});
+
+el.mophPathTemplateInput.addEventListener('input', () => {
+  el.submitTargetUrl.textContent = resolveSubmitUrl(
+    el.mophBaseUrlInput.value,
+    el.mophPathTemplateInput.value,
+    state.date
+  );
+});
+
+el.mophConfigForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  el.btnSaveMophApi.disabled = true;
+  try {
+    const res = await apiFetch('/api/moph/config', {
+      method: 'PUT',
+      body: JSON.stringify({
+        baseUrl: el.mophBaseUrlInput.value.trim(),
+        pathTemplate: el.mophPathTemplateInput.value.trim(),
+        timeoutMs: Number(el.mophTimeoutInput.value || 60000)
+      })
+    });
+    showToast(res.message || 'บันทึกการตั้งค่า API เรียบร้อยแล้ว');
+    await loadMophConfig();
+  } catch (err) {
+    showToast(`บันทึกการตั้งค่า API ไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    el.btnSaveMophApi.disabled = false;
+  }
+});
+
+el.btnResetMophApi.addEventListener('click', async () => {
+  const ok = await confirmAction(
+    'คืนค่าเริ่มต้น MOPH-ERP API?',
+    'ระบบจะกลับไปใช้ URL และ Path เริ่มต้นที่กำหนดไว้ใน Environment'
+  );
+  if (!ok) return;
+
+  el.btnResetMophApi.disabled = true;
+  try {
+    const res = await apiFetch('/api/moph/config/reset', { method: 'POST' });
+    showToast(res.message || 'คืนค่าเริ่มต้น API เรียบร้อยแล้ว');
+    await loadMophConfig();
+  } catch (err) {
+    showToast(`คืนค่าเริ่มต้น API ไม่สำเร็จ: ${err.message}`, 'error');
+  } finally {
+    el.btnResetMophApi.disabled = false;
+  }
+});
+
+function updateSubmitPreview() {
+  el.submitTargetUrl.textContent = resolveSubmitUrl(
+    state.mophBaseUrl,
+    state.mophPathTemplate,
+    state.date
+  );
+
+  if (!state.summary) {
+    el.submitStageSummary.innerHTML = '<span class="muted-text">ยังไม่ได้โหลดสรุปข้อมูลของวันที่เลือก</span>';
+    el.submitAnomalyWarning.hidden = true;
+    return;
+  }
+
+  const ov = state.summary.overall;
+  if (ov.anomaly_count > 0) {
+    el.submitAnomalyWarning.textContent = `คำเตือน: พบรายการเวลาผิดปกติ (NULL หรือติดลบ) จำนวน ${fmtNum(ov.anomaly_count)} รายการ แนะนำให้ตรวจสอบในแท็บ Dashboard ก่อนส่งข้อมูล`;
+    el.submitAnomalyWarning.hidden = false;
+  } else {
+    el.submitAnomalyWarning.hidden = true;
+  }
+
+  const totalPill = `
+    <div class="stage-pill-item">
+      <span class="badge badge-info">รวมทั้งหมด</span>
+      <strong>${fmtNum(ov.total_rows)} แถว (${fmtNum(ov.distinct_vn)} VN)</strong>
+    </div>
+  `;
+  const stagePills = state.summary.stages
+    .map(
+      (s) => `
+      <div class="stage-pill-item">
+        <span class="badge ${s.total_rows > 0 ? 'badge-success' : 'badge-neutral'}">${escapeHtml(s.stage_code)}</span>
+        <span>${fmtNum(s.total_rows)} แถว</span>
+      </div>
+    `
+    )
+    .join('');
+
+  el.submitStageSummary.innerHTML = totalPill + stagePills;
+}
+
+el.btnSubmitMoph.addEventListener('click', async () => {
+  const totalRows = state.summary?.overall?.total_rows ?? 0;
+  const targetUrl = resolveSubmitUrl(state.mophBaseUrl, state.mophPathTemplate, state.date);
+  const ok = await confirmAction(
+    `ยืนยันส่งข้อมูลวันที่ ${state.date} เข้า MOPH-ERP?`,
+    `ระบบจะส่งคำขอ POST ไปยัง ${targetUrl} (พบข้อมูลใน visit_timestamp จำนวน ${fmtNum(totalRows)} แถว)`
+  );
+  if (!ok) return;
+
+  el.btnSubmitMoph.disabled = true;
+  el.btnSubmitMoph.textContent = 'กำลังส่งข้อมูล...';
+
+  try {
+    const res = await fetch('/api/moph/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: state.date })
+    });
+    const payload = await res.json();
+    const d = payload.data;
+
+    if (d) {
+      el.submitLatestResult.hidden = false;
+      el.submitResStatus.textContent = d.httpStatus ? `HTTP ${d.httpStatus}` : 'Connection Error';
+      el.submitResStatus.className = `badge ${d.ok ? 'badge-success' : 'badge-danger'}`;
+      el.submitResDuration.textContent = `${fmtNum(d.durationMs)} ms`;
+      el.submitResBody.textContent =
+        typeof d.responseBody === 'string'
+          ? d.responseBody || '(empty response)'
+          : JSON.stringify(d.responseBody, null, 2);
+
+      if (d.ok) {
+        showToast(`ส่งข้อมูลวันที่ ${state.date} เข้า MOPH-ERP สำเร็จ (HTTP ${d.httpStatus})`);
+      } else {
+        showToast(`ส่งข้อมูลไม่สำเร็จ: ${d.errorMessage || `HTTP ${d.httpStatus}`}`, 'error');
+      }
+      await loadSubmitHistory();
+    } else {
+      showToast(payload.error || 'ส่งข้อมูลไม่สำเร็จ', 'error');
+    }
+  } catch (err) {
+    showToast(`เกิดข้อผิดพลาดขณะส่งข้อมูล: ${err.message}`, 'error');
+  } finally {
+    el.btnSubmitMoph.disabled = false;
+    el.btnSubmitMoph.textContent = 'ส่งข้อมูล MOPH-ERP';
+  }
+});
+
+async function loadSubmitHistory() {
+  try {
+    const { data } = await apiFetch('/api/moph/history');
+    if (data.baseUrl) state.mophBaseUrl = data.baseUrl;
+    if (data.pathTemplate) state.mophPathTemplate = data.pathTemplate;
+    updateSubmitPreview();
+
+    const list = data.history || [];
+    if (list.length === 0) {
+      el.historyTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>';
+      return;
+    }
+
+    el.historyTbody.innerHTML = list.map((item) => {
+      const respStr =
+        typeof item.responseBody === 'string'
+          ? item.responseBody
+          : JSON.stringify(item.responseBody);
+      const shortResp = respStr.length > 140 ? `${respStr.slice(0, 140)}…` : respStr;
+
+      return `
+        <tr>
+          <td data-label="เวลาที่ส่ง">${escapeHtml(fmtDateTime(item.submittedAt))}</td>
+          <td data-label="วันที่ข้อมูล"><code>${escapeHtml(item.date)}</code></td>
+          <td data-label="จำนวนแถว" class="num">${item.recordCount !== null ? fmtNum(item.recordCount) : '-'}</td>
+          <td data-label="HTTP Status">
+            <span class="badge ${item.ok ? 'badge-success' : 'badge-danger'}">
+              ${item.httpStatus ? `HTTP ${item.httpStatus}` : 'ERR'}
+            </span>
+          </td>
+          <td data-label="เวลาที่ใช้ (ms)" class="num">${fmtNum(item.durationMs)}</td>
+          <td data-label="ผลลัพธ์" title="${escapeHtml(respStr)}"><code>${escapeHtml(shortResp || '-')}</code></td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    showToast(`โหลดประวัติการส่งไม่สำเร็จ: ${err.message}`, 'error');
+  }
+}
+
+el.btnRefreshHistory.addEventListener('click', loadSubmitHistory);
+
+/* ==================== GLOBAL DATE & INIT ==================== */
+el.globalDate.addEventListener('change', () => {
+  if (!el.globalDate.value) return;
+  state.date = el.globalDate.value;
+  state.rawPage = 1;
+  updateSubmitPreview();
+  loadDashboard();
+});
+
+el.btnToday.addEventListener('click', () => {
+  if (!state.today) return;
+  state.date = state.today;
+  el.globalDate.value = state.today;
+  state.rawPage = 1;
+  updateSubmitPreview();
+  loadDashboard();
+});
+
+/* ==================== AUTH ==================== */
+function openLoginDialog() {
+  if (!el.loginDialog.open) {
+    el.loginError.hidden = true;
+    el.loginPassword.value = '';
+    el.loginDialog.showModal();
+  }
+}
+
+el.loginDialog.addEventListener('cancel', (e) => {
+  // Prevent dismissing login modal with Escape when auth is required
+  if (state.authEnabled) e.preventDefault();
+});
+
+el.loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  el.btnLoginSubmit.disabled = true;
+  el.loginError.hidden = true;
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: el.loginUsername.value.trim(),
+        password: el.loginPassword.value
+      })
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) {
+      el.loginError.textContent = payload.error || 'เข้าสู่ระบบไม่สำเร็จ';
+      el.loginError.hidden = false;
+      return;
+    }
+    el.loginDialog.close();
+    el.btnLogout.hidden = false;
+    showToast(`เข้าสู่ระบบสำเร็จ (${payload.username})`);
+    await loadAllInitialData();
+  } catch (err) {
+    el.loginError.textContent = err.message || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
+    el.loginError.hidden = false;
+  } finally {
+    el.btnLoginSubmit.disabled = false;
+  }
+});
+
+el.btnLogout.addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  el.btnLogout.hidden = true;
+  openLoginDialog();
+});
+
+async function loadAllInitialData() {
+  await Promise.all([loadQueries(), loadDbConfig(), loadMophConfig(), checkDbHealthSilent(), loadSubmitHistory()]);
+  await loadDashboard();
+}
+
+async function init() {
+  try {
+    const health = await apiFetch('/api/health');
+    state.today = health.today;
+    state.date = health.today;
+    state.authEnabled = Boolean(health.authEnabled);
+  } catch {
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    state.today = localDate;
+    state.date = localDate;
+  }
+
+  el.globalDate.value = state.date;
+
+  try {
+    const authStatus = await fetch('/api/auth/status').then((r) => r.json());
+    state.authEnabled = Boolean(authStatus.authEnabled);
+    if (authStatus.authEnabled && !authStatus.authenticated) {
+      openLoginDialog();
+      return;
+    }
+    el.btnLogout.hidden = !authStatus.authEnabled;
+  } catch {
+    // Continue if auth status check unavailable
+  }
+
+  await loadAllInitialData();
+}
+
+init();

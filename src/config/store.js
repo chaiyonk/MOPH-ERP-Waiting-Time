@@ -1,0 +1,264 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DEFAULT_QUERIES, STAGE_ORDER } = require('./defaultQueries');
+
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../../data'));
+const DB_CONFIG_FILE = path.join(DATA_DIR, 'db-config.json');
+const QUERIES_FILE = path.join(DATA_DIR, 'queries.json');
+const HISTORY_FILE = path.join(DATA_DIR, 'submit-history.json');
+const MOPH_CONFIG_FILE = path.join(DATA_DIR, 'moph-config.json');
+const AUTO_SECRET_FILE = path.join(DATA_DIR, '.secret.key');
+
+let cachedSecretKey = null;
+
+function ensureDataDir() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function getSecretKey() {
+  if (cachedSecretKey) return cachedSecretKey;
+
+  const envSecret = (process.env.CONFIG_SECRET || '').trim();
+  if (envSecret && envSecret !== 'replace-with-a-strong-random-string' && envSecret !== 'change-this-secret-in-production') {
+    cachedSecretKey = crypto.createHash('sha256').update(envSecret).digest();
+    return cachedSecretKey;
+  }
+
+  ensureDataDir();
+  if (fs.existsSync(AUTO_SECRET_FILE)) {
+    const saved = fs.readFileSync(AUTO_SECRET_FILE, 'utf8').trim();
+    if (saved) {
+      cachedSecretKey = crypto.createHash('sha256').update(saved).digest();
+      return cachedSecretKey;
+    }
+  }
+
+  const generated = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(AUTO_SECRET_FILE, generated, { encoding: 'utf8', mode: 0o600 });
+  console.warn('[Security] CONFIG_SECRET not set — generated persistent random key at /app/data/.secret.key');
+  cachedSecretKey = crypto.createHash('sha256').update(generated).digest();
+  return cachedSecretKey;
+}
+
+function encryptText(plainText) {
+  if (!plainText) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getSecretKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(plainText, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptText(payload) {
+  if (!payload) return '';
+  if (!payload.startsWith('enc:')) return payload;
+  try {
+    const [, ivHex, tagHex, dataHex] = payload.split(':');
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      getSecretKey(),
+      Buffer.from(ivHex, 'hex')
+    );
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataHex, 'hex')),
+      decipher.final()
+    ]);
+    return decrypted.toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function writeJsonAtomic(filePath, data, mode = 0o644) {
+  ensureDataDir();
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode });
+  fs.renameSync(tmpPath, filePath);
+}
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function getDefaultDbConfig() {
+  return {
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: Number(process.env.DB_PORT || 3306),
+    database: process.env.DB_NAME || 'hi',
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    charset: process.env.DB_CHARSET || 'utf8mb4',
+    collation: process.env.DB_COLLATION || 'utf8mb4_general_ci',
+    connectionLimit: Number(process.env.DB_POOL_LIMIT || 10),
+    connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT || 10000)
+  };
+}
+
+function loadDbConfig() {
+  const defaults = getDefaultDbConfig();
+  const saved = readJsonSafe(DB_CONFIG_FILE, null);
+  if (!saved) return defaults;
+  return {
+    host: saved.host ?? defaults.host,
+    port: Number(saved.port ?? defaults.port),
+    database: saved.database ?? defaults.database,
+    user: saved.user ?? defaults.user,
+    password: saved.passwordEncrypted ? decryptText(saved.passwordEncrypted) : defaults.password,
+    charset: saved.charset || defaults.charset,
+    collation: saved.collation || defaults.collation,
+    connectionLimit: Number(saved.connectionLimit ?? defaults.connectionLimit),
+    connectTimeout: Number(saved.connectTimeout ?? defaults.connectTimeout),
+    updatedAt: saved.updatedAt || null
+  };
+}
+
+function saveDbConfig(config) {
+  const existing = loadDbConfig();
+  const finalPassword =
+    typeof config.password === 'string' && config.password.length > 0
+      ? config.password
+      : config.clearPassword
+        ? ''
+        : existing.password;
+
+  const toStore = {
+    host: String(config.host || existing.host).trim(),
+    port: Number(config.port || existing.port || 3306),
+    database: String(config.database || existing.database).trim(),
+    user: String(config.user || existing.user).trim(),
+    passwordEncrypted: encryptText(finalPassword),
+    charset: String(config.charset || existing.charset || 'utf8mb4').trim().toLowerCase(),
+    collation: String(config.collation || existing.collation || 'utf8mb4_general_ci').trim().toLowerCase(),
+    connectionLimit: Math.max(1, Math.min(100, Number(config.connectionLimit || existing.connectionLimit || 10))),
+    connectTimeout: Math.max(1000, Math.min(120000, Number(config.connectTimeout || existing.connectTimeout || 10000))),
+    updatedAt: new Date().toISOString()
+  };
+
+  writeJsonAtomic(DB_CONFIG_FILE, toStore, 0o600);
+  return {
+    host: toStore.host,
+    port: toStore.port,
+    database: toStore.database,
+    user: toStore.user,
+    password: finalPassword,
+    charset: toStore.charset,
+    collation: toStore.collation,
+    connectionLimit: toStore.connectionLimit,
+    connectTimeout: toStore.connectTimeout,
+    updatedAt: toStore.updatedAt
+  };
+}
+
+function loadQueries() {
+  const saved = readJsonSafe(QUERIES_FILE, {});
+  const result = {};
+  for (const stage of STAGE_ORDER) {
+    const def = DEFAULT_QUERIES[stage];
+    const custom = saved[stage];
+    result[stage] = {
+      ...def,
+      sql: custom?.sql || def.sql,
+      isCustom: Boolean(custom?.sql && custom.sql.trim() !== def.sql.trim()),
+      updatedAt: custom?.updatedAt || null
+    };
+  }
+  return result;
+}
+
+function saveQuery(stage, sql) {
+  const saved = readJsonSafe(QUERIES_FILE, {});
+  saved[stage] = {
+    sql: sql.trim(),
+    updatedAt: new Date().toISOString()
+  };
+  writeJsonAtomic(QUERIES_FILE, saved);
+  return loadQueries()[stage];
+}
+
+function resetQuery(stage) {
+  const saved = readJsonSafe(QUERIES_FILE, {});
+  delete saved[stage];
+  writeJsonAtomic(QUERIES_FILE, saved);
+  return loadQueries()[stage];
+}
+
+function loadSubmitHistory() {
+  const list = readJsonSafe(HISTORY_FILE, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function appendSubmitHistory(entry) {
+  const list = loadSubmitHistory();
+  list.unshift(entry);
+  const trimmed = list.slice(0, 200);
+  writeJsonAtomic(HISTORY_FILE, trimmed);
+  return entry;
+}
+
+function getDefaultMophConfig() {
+  return {
+    baseUrl: (process.env.MOPH_ERP_BASE_URL || 'http://127.0.0.1:30012').replace(/\/+$/, ''),
+    pathTemplate: process.env.MOPH_ERP_PATH_TEMPLATE || '/auto-submit/date/{date}',
+    timeoutMs: Number(process.env.MOPH_ERP_TIMEOUT_MS || 60000),
+    isCustom: false,
+    updatedAt: null
+  };
+}
+
+function loadMophConfig() {
+  const defaults = getDefaultMophConfig();
+  const saved = readJsonSafe(MOPH_CONFIG_FILE, null);
+  if (!saved) return defaults;
+  return {
+    baseUrl: String(saved.baseUrl || defaults.baseUrl).trim().replace(/\/+$/, ''),
+    pathTemplate: String(saved.pathTemplate || defaults.pathTemplate).trim(),
+    timeoutMs: Math.max(1000, Math.min(300000, Number(saved.timeoutMs || defaults.timeoutMs))),
+    isCustom: true,
+    updatedAt: saved.updatedAt || null
+  };
+}
+
+function saveMophConfig(config) {
+  const defaults = getDefaultMophConfig();
+  const toStore = {
+    baseUrl: String(config.baseUrl || defaults.baseUrl).trim().replace(/\/+$/, ''),
+    pathTemplate: String(config.pathTemplate || defaults.pathTemplate).trim(),
+    timeoutMs: Math.max(1000, Math.min(300000, Number(config.timeoutMs || defaults.timeoutMs))),
+    updatedAt: new Date().toISOString()
+  };
+  writeJsonAtomic(MOPH_CONFIG_FILE, toStore);
+  return loadMophConfig();
+}
+
+function resetMophConfig() {
+  if (fs.existsSync(MOPH_CONFIG_FILE)) {
+    fs.unlinkSync(MOPH_CONFIG_FILE);
+  }
+  return getDefaultMophConfig();
+}
+
+module.exports = {
+  DATA_DIR,
+  getSecretKey,
+  loadDbConfig,
+  saveDbConfig,
+  loadQueries,
+  saveQuery,
+  resetQuery,
+  loadSubmitHistory,
+  appendSubmitHistory,
+  getDefaultMophConfig,
+  loadMophConfig,
+  saveMophConfig,
+  resetMophConfig
+};
