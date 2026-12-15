@@ -476,6 +476,11 @@ el.btnExtractAll.addEventListener('click', async () => {
   el.btnExtractAll.disabled = true;
   STAGE_ORDER.forEach((s) => state.busyStages.add(s));
   renderStageSwitches(state.summary?.stages);
+  const stopPolling = startCliLogPolling(
+    'EXTRACT',
+    el.extractCliLog,
+    'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)'
+  );
   try {
     const { data } = await apiFetch('/api/extract/all', {
       method: 'POST',
@@ -489,6 +494,7 @@ el.btnExtractAll.addEventListener('click', async () => {
   } catch (err) {
     showToast(`ดึงข้อมูลทั้งหมดล้มเหลว: ${err.message}`, 'error');
   } finally {
+    stopPolling();
     state.busyStages.clear();
     el.btnExtractAll.disabled = false;
     await loadDashboard();
@@ -1011,6 +1017,13 @@ el.btnSubmitMoph.addEventListener('click', async () => {
   el.btnSubmitMoph.disabled = true;
   el.btnSubmitMoph.textContent = 'กำลังส่งข้อมูล...';
 
+  // Immediately show live CLI log activity and poll while backend request is in flight
+  const stopPolling = startCliLogPolling(
+    'MOPH-SUBMIT',
+    el.submitCliLog,
+    'กำลังเชื่อมต่อและส่งข้อมูลไปยัง MOPH-ERP...'
+  );
+
   try {
     const res = await fetch('/api/moph/submit', {
       method: 'POST',
@@ -1036,13 +1049,14 @@ el.btnSubmitMoph.addEventListener('click', async () => {
         showToast(`ส่งข้อมูลไม่สำเร็จ: ${d.errorMessage || `HTTP ${d.httpStatus}`}`, 'error');
       }
       await loadSubmitHistory();
-      await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
     } else {
       showToast(payload.error || 'ส่งข้อมูลไม่สำเร็จ', 'error');
     }
   } catch (err) {
     showToast(`เกิดข้อผิดพลาดขณะส่งข้อมูล: ${err.message}`, 'error');
   } finally {
+    stopPolling();
+    await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
     el.btnSubmitMoph.disabled = false;
     el.btnSubmitMoph.textContent = 'ส่งข้อมูล MOPH-ERP';
   }
@@ -1091,6 +1105,20 @@ async function loadSubmitHistory() {
 el.btnRefreshHistory.addEventListener('click', loadSubmitHistory);
 
 /* ==================== CLI LOGS ==================== */
+function startCliLogPolling(tag, targetEl, emptyText, intervalMs = 700) {
+  let stopped = false;
+  const tick = () => {
+    if (!stopped) loadCliLogs(tag, targetEl, emptyText);
+  };
+  const initTimer = setTimeout(tick, 150);
+  const pollTimer = setInterval(tick, intervalMs);
+  return () => {
+    stopped = true;
+    clearTimeout(initTimer);
+    clearInterval(pollTimer);
+  };
+}
+
 async function loadCliLogs(tag, targetEl, emptyText) {
   if (!targetEl) return;
   try {

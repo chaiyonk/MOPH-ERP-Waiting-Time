@@ -109,6 +109,12 @@ async function submitToMophErp(dateStr) {
   let recordCount = null;
   let anomalyCount = null;
 
+  logger.info('MOPH-SUBMIT', 'START', {
+    date: dateStr,
+    method: 'POST',
+    url: targetUrl
+  });
+
   try {
     const summary = await getDashboardSummary(dateStr);
     recordCount = summary.overall.total_rows;
@@ -121,12 +127,11 @@ async function submitToMophErp(dateStr) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs);
 
-  logger.info('MOPH-SUBMIT', 'START', {
+  logger.info('MOPH-SUBMIT', 'SENDING', {
     date: dateStr,
-    method: 'POST',
-    url: targetUrl,
     rows: recordCount,
-    anomalies: anomalyCount
+    anomalies: anomalyCount,
+    timeoutMs: cfg.timeoutMs
   });
 
   let httpStatus = 0;
