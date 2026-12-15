@@ -8,6 +8,7 @@ const queryRoutes = require('./routes/queryRoutes');
 const dbRoutes = require('./routes/dbRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const mophRoutes = require('./routes/mophRoutes');
+const schedulerRoutes = require('./routes/schedulerRoutes');
 const {
   isAuthEnabled,
   requireAuth,
@@ -18,6 +19,7 @@ const {
 const { closePool } = require('./db/poolManager');
 const { getTodayBangkok } = require('./utils/validators');
 const { getMophConfig } = require('./services/mophService');
+const { startScheduler, stopScheduler } = require('./services/schedulerService');
 const logger = require('./utils/logger');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -67,6 +69,7 @@ app.use('/api/queries', apiRateLimiter, requireAuth, queryRoutes);
 app.use('/api/db', apiRateLimiter, requireAuth, dbRoutes);
 app.use('/api/dashboard', apiRateLimiter, requireAuth, dashboardRoutes);
 app.use('/api/moph', apiRateLimiter, requireAuth, mophRoutes);
+app.use('/api/scheduler', apiRateLimiter, requireAuth, schedulerRoutes);
 
 // Static Frontend
 const publicDir = path.join(__dirname, '../public');
@@ -85,10 +88,12 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[MOPH-ERP Dashboard] Listening on http://0.0.0.0:${PORT}`);
   console.log(`[MOPH-ERP Dashboard] Auth protection: ${isAuthEnabled() ? 'ENABLED (ADMIN_PASSWORD set)' : 'DISABLED (set ADMIN_PASSWORD in .env for production!)'}`);
   console.log(`[MOPH-ERP Dashboard] Target Auto-Submit URL: ${mophConfig.baseUrl}${mophConfig.pathTemplate}`);
+  startScheduler();
 });
 
 async function shutdown(signal) {
   console.log(`[MOPH-ERP Dashboard] Received ${signal}, shutting down...`);
+  stopScheduler();
   server.close(async () => {
     await closePool();
     process.exit(0);

@@ -8,6 +8,8 @@ const DB_CONFIG_FILE = path.join(DATA_DIR, 'db-config.json');
 const QUERIES_FILE = path.join(DATA_DIR, 'queries.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'submit-history.json');
 const MOPH_CONFIG_FILE = path.join(DATA_DIR, 'moph-config.json');
+const SCHEDULER_CONFIG_FILE = path.join(DATA_DIR, 'scheduler-config.json');
+const SCHEDULER_HISTORY_FILE = path.join(DATA_DIR, 'scheduler-history.json');
 const AUTO_SECRET_FILE = path.join(DATA_DIR, '.secret.key');
 
 let cachedSecretKey = null;
@@ -247,6 +249,54 @@ function resetMophConfig() {
   return getDefaultMophConfig();
 }
 
+function getDefaultSchedulerConfig() {
+  return {
+    enabled: false,
+    times: ['12:00', '23:00'],
+    continueOnPartialFailure: true,
+    updatedAt: null
+  };
+}
+
+function loadSchedulerConfig() {
+  const defaults = getDefaultSchedulerConfig();
+  const saved = readJsonSafe(SCHEDULER_CONFIG_FILE, null);
+  if (!saved) return defaults;
+  return {
+    enabled: Boolean(saved.enabled),
+    times: Array.isArray(saved.times) && saved.times.length > 0 ? saved.times : defaults.times,
+    continueOnPartialFailure:
+      typeof saved.continueOnPartialFailure === 'boolean'
+        ? saved.continueOnPartialFailure
+        : defaults.continueOnPartialFailure,
+    updatedAt: saved.updatedAt || null
+  };
+}
+
+function saveSchedulerConfig(config) {
+  const toStore = {
+    enabled: Boolean(config.enabled),
+    times: Array.isArray(config.times) ? config.times : ['12:00', '23:00'],
+    continueOnPartialFailure: Boolean(config.continueOnPartialFailure),
+    updatedAt: new Date().toISOString()
+  };
+  writeJsonAtomic(SCHEDULER_CONFIG_FILE, toStore);
+  return loadSchedulerConfig();
+}
+
+function loadSchedulerHistory() {
+  const list = readJsonSafe(SCHEDULER_HISTORY_FILE, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function appendSchedulerHistory(entry) {
+  const list = loadSchedulerHistory();
+  list.unshift(entry);
+  const trimmed = list.slice(0, 100);
+  writeJsonAtomic(SCHEDULER_HISTORY_FILE, trimmed);
+  return entry;
+}
+
 module.exports = {
   DATA_DIR,
   getSecretKey,
@@ -260,5 +310,10 @@ module.exports = {
   getDefaultMophConfig,
   loadMophConfig,
   saveMophConfig,
-  resetMophConfig
+  resetMophConfig,
+  getDefaultSchedulerConfig,
+  loadSchedulerConfig,
+  saveSchedulerConfig,
+  loadSchedulerHistory,
+  appendSchedulerHistory
 };

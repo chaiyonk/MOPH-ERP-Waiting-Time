@@ -841,6 +841,42 @@ td.num {
   }
 }
 
+/* Auto-Scheduler Card */
+.scheduler-card.is-enabled {
+  border-color: #7cd4c8;
+  background: linear-gradient(180deg, #f4fbfa 0%, #ffffff 42%);
+}
+
+.scheduler-switch-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.scheduler-switch-label {
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scheduler-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) minmax(240px, 1.5fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.scheduler-check-field {
+  justify-content: flex-end;
+}
+
+@media (max-width: 820px) {
+  .scheduler-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Alerts & Response Box */
 .alert {
   margin-top: 12px;

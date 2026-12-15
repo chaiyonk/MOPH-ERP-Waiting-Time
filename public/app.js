@@ -26,6 +26,8 @@ const state = {
 const el = {
   globalDate: document.getElementById('global-date'),
   btnToday: document.getElementById('btn-today'),
+  schedulerHeaderPill: document.getElementById('scheduler-header-pill'),
+  schedulerHeaderText: document.getElementById('scheduler-header-text'),
   dbStatusPill: document.getElementById('db-status-pill'),
   dbStatusText: document.getElementById('db-status-text'),
   btnLogout: document.getElementById('btn-logout'),
@@ -102,6 +104,21 @@ const el = {
   btnTestDb: document.getElementById('btn-test-db'),
   btnSaveDb: document.getElementById('btn-save-db'),
   dbTestResult: document.getElementById('db-test-result'),
+
+  schedulerCard: document.getElementById('scheduler-card'),
+  schedulerStatusBadge: document.getElementById('scheduler-status-badge'),
+  schedulerEnabledSwitch: document.getElementById('scheduler-enabled-switch'),
+  schedulerConfigForm: document.getElementById('scheduler-config-form'),
+  schedulerTime1: document.getElementById('scheduler-time-1'),
+  schedulerTime2: document.getElementById('scheduler-time-2'),
+  schedulerContinuePartial: document.getElementById('scheduler-continue-partial'),
+  btnSaveScheduler: document.getElementById('btn-save-scheduler'),
+  btnRunPipelineNow: document.getElementById('btn-run-pipeline-now'),
+  schedulerNextRun: document.getElementById('scheduler-next-run'),
+  schedulerCliLog: document.getElementById('scheduler-cli-log'),
+  btnRefreshSchedulerLogs: document.getElementById('btn-refresh-scheduler-logs'),
+  btnRefreshScheduler: document.getElementById('btn-refresh-scheduler'),
+  schedulerHistoryTbody: document.getElementById('scheduler-history-tbody'),
 
   mophConfigForm: document.getElementById('moph-config-form'),
   mophBaseUrlInput: document.getElementById('moph-base-url'),
@@ -221,10 +238,12 @@ function activateMainTab(tabBtn) {
   tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   if (targetPanelId === 'panel-submit') {
+    loadSchedulerStatus();
     loadMophConfig();
     updateSubmitPreview();
     loadSubmitHistory();
     loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
+    loadCliLogs('', el.schedulerCliLog, 'ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)');
   }
 }
 
@@ -954,6 +973,202 @@ el.btnResetSql.addEventListener('click', async () => {
   }
 });
 
+/* ==================== AUTO-SCHEDULER ==================== */
+let schedulerLiveTimer = null;
+
+if (!SUPPORTS_NATIVE_SWITCH && el.schedulerEnabledSwitch) {
+  el.schedulerEnabledSwitch.classList.add('switch-fallback');
+  el.schedulerEnabledSwitch.setAttribute('role', 'switch');
+}
+
+function renderSchedulerStatus(data) {
+  if (!data) return;
+  const { config, runtime, history } = data;
+
+  el.schedulerEnabledSwitch.checked = Boolean(config.enabled);
+  el.schedulerCard.classList.toggle('is-enabled', Boolean(config.enabled));
+  el.schedulerTime1.value = config.times?.[0] || '12:00';
+  el.schedulerTime2.value = config.times?.[1] || '';
+  el.schedulerContinuePartial.checked = Boolean(config.continueOnPartialFailure);
+
+  // Header badge
+  if (config.enabled) {
+    el.schedulerHeaderPill.hidden = false;
+    el.schedulerHeaderPill.className = `status-pill ${runtime.isRunning ? 'status-neutral' : 'status-ok'}`;
+    el.schedulerHeaderText.textContent = runtime.isRunning
+      ? `Auto: กำลังรัน (${runtime.currentStep})`
+      : `Auto: ${config.times.join(', ')}`;
+  } else {
+    el.schedulerHeaderPill.hidden = true;
+  }
+
+  // Status badge inside scheduler card
+  if (runtime.isRunning) {
+    const stepText =
+      runtime.currentStep === 'EXTRACTING'
+        ? 'กำลังทำงาน: Step 1 ดึงข้อมูล (Run All)...'
+        : 'กำลังทำงาน: Step 2 ส่งข้อมูล MOPH-ERP...';
+    el.schedulerStatusBadge.textContent = stepText;
+    el.schedulerStatusBadge.className = 'badge badge-warning';
+    el.btnRunPipelineNow.disabled = true;
+    startSchedulerLiveWatch();
+  } else {
+    el.btnRunPipelineNow.disabled = false;
+    stopSchedulerLiveWatch();
+    if (config.enabled) {
+      el.schedulerStatusBadge.textContent = 'เปิดใช้งานอัตโนมัติ';
+      el.schedulerStatusBadge.className = 'badge badge-success';
+    } else {
+      el.schedulerStatusBadge.textContent = 'ปิดใช้งาน';
+      el.schedulerStatusBadge.className = 'badge badge-neutral';
+    }
+  }
+
+  if (config.enabled && runtime.nextRun) {
+    el.schedulerNextRun.textContent = `รอบถัดไป: ${runtime.nextRun.label} (เวลาเซิร์ฟเวอร์: ${runtime.serverTimeBangkok?.hhmm || '-'} น.)`;
+  } else {
+    el.schedulerNextRun.textContent = config.updatedAt
+      ? `อัปเดตล่าสุด: ${fmtDateTime(config.updatedAt)}`
+      : 'เปิด Switch ด้านบนเพื่อให้ระบบดึงและส่งข้อมูลอัตโนมัติทุกวัน';
+  }
+
+  // History table
+  const list = history || [];
+  if (list.length === 0) {
+    el.schedulerHistoryTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการทำงานอัตโนมัติ</td></tr>';
+  } else {
+    el.schedulerHistoryTbody.innerHTML = list.map((item) => {
+      const s1 = item.step1 || {};
+      const s2 = item.step2 || {};
+      const s1Badge = s1.failedCount > 0 ? 'badge-warning' : 'badge-success';
+      const s1Text = `+${fmtNum(s1.totalInserted || 0)} / ~${fmtNum(s1.totalUpdated || 0)}${s1.failedCount ? ` (พลาด ${s1.failedCount})` : ''}`;
+
+      let s2Html = '';
+      if (s2.skipped) {
+        s2Html = `<span class="badge badge-warning" title="${escapeHtml(s2.reason || '')}">ข้ามการส่ง</span>`;
+      } else if (s2.ok) {
+        s2Html = `<span class="badge badge-success">HTTP ${s2.httpStatus}</span>`;
+      } else {
+        s2Html = `<span class="badge badge-danger" title="${escapeHtml(s2.errorMessage || '')}">${s2.httpStatus ? `HTTP ${s2.httpStatus}` : 'ERR'}</span>`;
+      }
+
+      const modeText = item.trigger === 'schedule' ? `Auto (${item.slot})` : 'Manual Run';
+      const totalSec = ((item.totalDurationMs || 0) / 1000).toFixed(1);
+
+      return `
+        <tr>
+          <td data-label="เวลาเริ่ม">${escapeHtml(fmtDateTime(item.startedAt))}</td>
+          <td data-label="รอบ / โหมด"><span class="badge badge-info">${escapeHtml(modeText)}</span></td>
+          <td data-label="วันที่ข้อมูล"><code>${escapeHtml(item.date)}</code></td>
+          <td data-label="Step 1"><span class="badge ${s1Badge}">${s1Text}</span></td>
+          <td data-label="Step 2">${s2Html}</td>
+          <td data-label="เวลารวม (วินาที)" class="num">${totalSec} s</td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+async function loadSchedulerStatus() {
+  try {
+    const { data } = await apiFetch('/api/scheduler/status');
+    renderSchedulerStatus(data);
+  } catch (err) {
+    // Silent if not logged in yet
+  }
+}
+
+function startSchedulerLiveWatch() {
+  if (schedulerLiveTimer) return;
+  schedulerLiveTimer = setInterval(async () => {
+    await loadCliLogs('', el.schedulerCliLog, 'กำลังรัน Pipeline...');
+    try {
+      const { data } = await apiFetch('/api/scheduler/status');
+      renderSchedulerStatus(data);
+      if (!data.runtime.isRunning) {
+        await Promise.all([loadDashboard(), loadSubmitHistory()]);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, 1500);
+}
+
+function stopSchedulerLiveWatch() {
+  if (schedulerLiveTimer) {
+    clearInterval(schedulerLiveTimer);
+    schedulerLiveTimer = null;
+  }
+}
+
+function collectSchedulerTimes() {
+  const times = [];
+  if (el.schedulerTime1.value) times.push(el.schedulerTime1.value);
+  if (el.schedulerTime2.value) times.push(el.schedulerTime2.value);
+  return times;
+}
+
+async function saveSchedulerSettings(enabledOverride = null) {
+  el.btnSaveScheduler.disabled = true;
+  el.schedulerEnabledSwitch.disabled = true;
+  try {
+    const enabled = enabledOverride !== null ? enabledOverride : el.schedulerEnabledSwitch.checked;
+    const res = await apiFetch('/api/scheduler/config', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled,
+        times: collectSchedulerTimes(),
+        continueOnPartialFailure: el.schedulerContinuePartial.checked
+      })
+    });
+    renderSchedulerStatus(res.data);
+    showToast(res.message || 'บันทึกการตั้งค่าเวลาอัตโนมัติเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast(`บันทึกการตั้งค่าไม่สำเร็จ: ${err.message}`, 'error');
+    await loadSchedulerStatus();
+  } finally {
+    el.btnSaveScheduler.disabled = false;
+    el.schedulerEnabledSwitch.disabled = false;
+  }
+}
+
+el.schedulerEnabledSwitch.addEventListener('change', () => {
+  saveSchedulerSettings(el.schedulerEnabledSwitch.checked);
+});
+
+el.schedulerConfigForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  saveSchedulerSettings();
+});
+
+el.btnRunPipelineNow.addEventListener('click', async () => {
+  const ok = await confirmAction(
+    `ทดสอบรัน Pipeline ทันทีสำหรับวันที่ ${state.date}?`,
+    `ระบบจะรัน Step 1 (Run All ดึงข้อมูลทั้ง 5 จุดบริการ) จนเสร็จ แล้วรัน Step 2 (ส่งข้อมูลเข้า MOPH-ERP) ต่ออัตโนมัติ`
+  );
+  if (!ok) return;
+
+  el.btnRunPipelineNow.disabled = true;
+  try {
+    const { data } = await apiFetch('/api/scheduler/run-now', {
+      method: 'POST',
+      body: JSON.stringify({ date: state.date })
+    });
+    showToast(data.message || 'เริ่มรัน Pipeline แล้ว');
+    startSchedulerLiveWatch();
+    await loadSchedulerStatus();
+  } catch (err) {
+    showToast(`ไม่สามารถเริ่มรัน Pipeline ได้: ${err.message}`, 'error');
+    el.btnRunPipelineNow.disabled = false;
+  }
+});
+
+el.btnRefreshSchedulerLogs.addEventListener('click', () => {
+  loadCliLogs('', el.schedulerCliLog, 'ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)');
+});
+
+el.btnRefreshScheduler.addEventListener('click', loadSchedulerStatus);
+
 /* ==================== AUTO-SUBMIT MOPH-ERP ==================== */
 function resolveSubmitUrl(baseUrl, pathTemplate, dateStr) {
   const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
@@ -1291,10 +1506,12 @@ async function loadAllInitialData() {
     loadQueries(),
     loadDbConfig(),
     loadMophConfig(),
+    loadSchedulerStatus(),
     checkDbHealthSilent(),
     loadSubmitHistory(),
     loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)'),
-    loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)')
+    loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)'),
+    loadCliLogs('', el.schedulerCliLog, 'ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)')
   ]);
   await loadDashboard();
 }

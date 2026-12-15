@@ -32,6 +32,10 @@
             <button type="button" id="btn-today" class="btn btn-ghost btn-sm">วันนี้</button>
           </div>
         </div>
+        <div id="scheduler-header-pill" class="status-pill status-neutral" hidden title="สถานะระบบตั้งเวลาดึงและส่งข้อมูลอัตโนมัติ">
+          <span class="status-dot"></span>
+          <span id="scheduler-header-text">Auto: ปิด</span>
+        </div>
         <div id="db-status-pill" class="status-pill status-neutral" title="สถานะการเชื่อมต่อฐานข้อมูล MariaDB">
           <span class="status-dot"></span>
           <span id="db-status-text">กำลังตรวจสอบ DB...</span>
@@ -388,6 +392,58 @@
         <!-- PANEL 4: Auto-Submit Runner -->
         <section id="panel-submit" role="tabpanel" aria-labelledby="tab-submit" class="tab-panel" hidden>
           <div class="panel-inner">
+            <!-- Auto-Scheduler Card -->
+            <div class="card scheduler-card" id="scheduler-card">
+              <div class="card-header">
+                <div>
+                  <h2>ระบบตั้งเวลาทำงานอัตโนมัติ (Backend Auto-Scheduler)</h2>
+                  <p class="card-desc">รันอัตโนมัติทุกวันตามเวลาที่กำหนด: <strong>Step 1: ดึงข้อมูลทั้งหมด (Run All)</strong> รอจนเสร็จ → <strong>Step 2: ส่งข้อมูล MOPH-ERP</strong> ของวันที่ปัจจุบัน</p>
+                </div>
+                <div class="scheduler-switch-box">
+                  <span id="scheduler-status-badge" class="badge badge-neutral">ปิดใช้งาน</span>
+                  <label class="switch-label scheduler-switch-label" title="เปิด/ปิดระบบตั้งเวลาดึงและส่งข้อมูลอัตโนมัติ">
+                    <span>เปิด Auto</span>
+                    <input type="checkbox" switch id="scheduler-enabled-switch" class="stage-switch-input">
+                  </label>
+                </div>
+              </div>
+
+              <form id="scheduler-config-form" class="scheduler-form" autocomplete="off">
+                <div class="scheduler-grid">
+                  <div class="form-field">
+                    <label for="scheduler-time-1">รอบเวลาที่ 1 (เวลาไทย)</label>
+                    <input type="time" id="scheduler-time-1" class="text-input" required value="12:00">
+                  </div>
+                  <div class="form-field">
+                    <label for="scheduler-time-2">รอบเวลาที่ 2 (เว้นว่างได้หากส่งวันละ 1 รอบ)</label>
+                    <input type="time" id="scheduler-time-2" class="text-input" value="23:00">
+                  </div>
+                  <div class="form-field scheduler-check-field">
+                    <label class="checkbox-inline">
+                      <input type="checkbox" id="scheduler-continue-partial" checked>
+                      <span>ส่ง MOPH-ERP ต่อแม้บางจุดบริการดึงไม่สำเร็จ</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="editor-actions">
+                  <div class="action-group">
+                    <button type="submit" id="btn-save-scheduler" class="btn btn-primary btn-sm">บันทึกเวลา</button>
+                    <button type="button" id="btn-run-pipeline-now" class="btn btn-secondary btn-sm">ทดสอบรัน Pipeline ทันที (Step 1 → Step 2)</button>
+                  </div>
+                  <span id="scheduler-next-run" class="muted-text"></span>
+                </div>
+              </form>
+
+              <div class="cli-log-panel">
+                <div class="cli-log-header">
+                  <span class="cli-log-title">CLI Log — Auto-Scheduler Pipeline (Step 1 → Step 2)</span>
+                  <button type="button" id="btn-refresh-scheduler-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                </div>
+                <pre id="scheduler-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)</pre>
+              </div>
+            </div>
+
             <div class="card">
               <div class="card-header">
                 <div>
@@ -459,6 +515,31 @@
                   <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
                 </div>
                 <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-compact">
+                <h3 id="scheduler-history-caption">ประวัติการทำงานอัตโนมัติ (Pipeline Step 1 → Step 2)</h3>
+                <button type="button" id="btn-refresh-scheduler" class="btn btn-ghost btn-sm">รีเฟรชประวัติ</button>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="scheduler-history-caption" class="table-wrapper">
+                <table id="scheduler-history-table">
+                  <caption class="sr-only">ตารางประวัติการทำงานอัตโนมัติ</caption>
+                  <thead>
+                    <tr>
+                      <th>เวลาเริ่ม</th>
+                      <th>รอบ / โหมด</th>
+                      <th>วันที่ข้อมูล</th>
+                      <th>Step 1 (Run All)</th>
+                      <th>Step 2 (MOPH-ERP)</th>
+                      <th class="num">เวลารวม (วินาที)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="scheduler-history-tbody">
+                    <tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการทำงานอัตโนมัติ</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
