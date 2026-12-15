@@ -42,10 +42,13 @@ const el = {
   btnTriggerUpdate: document.getElementById('btn-trigger-update'),
   btnLogout: document.getElementById('btn-logout'),
 
-  loginDialog: document.getElementById('login-dialog'),
+  loginView: document.getElementById('login-view'),
+  appShell: document.getElementById('app-shell'),
+  defaultPasswordBanner: document.getElementById('default-password-banner'),
   loginForm: document.getElementById('login-form'),
   loginUsername: document.getElementById('login-username'),
   loginPassword: document.getElementById('login-password'),
+  btnTogglePassword: document.getElementById('btn-toggle-password'),
   loginError: document.getElementById('login-error'),
   btnLoginSubmit: document.getElementById('btn-login-submit'),
 
@@ -1681,18 +1684,32 @@ el.btnTriggerUpdate.addEventListener('click', async () => {
 });
 
 /* ==================== AUTH ==================== */
-function openLoginDialog() {
-  if (!el.loginDialog.open) {
-    el.loginError.hidden = true;
-    el.loginPassword.value = '';
-    el.loginDialog.showModal();
-  }
+function showLoginView() {
+  el.appShell.hidden = true;
+  el.loginView.hidden = false;
+  el.loginError.hidden = true;
+  el.loginPassword.value = '';
+  el.loginPassword.focus();
 }
 
-el.loginDialog.addEventListener('cancel', (e) => {
-  // Prevent dismissing login modal with Escape when auth is required
-  if (state.authEnabled) e.preventDefault();
-});
+function showDashboardView(usingDefaultPassword = false) {
+  el.loginView.hidden = true;
+  el.appShell.hidden = false;
+  el.btnLogout.hidden = !state.authEnabled;
+  el.defaultPasswordBanner.hidden = !usingDefaultPassword;
+}
+
+function openLoginDialog() {
+  showLoginView();
+}
+
+if (el.btnTogglePassword) {
+  el.btnTogglePassword.addEventListener('click', () => {
+    const isHidden = el.loginPassword.type === 'password';
+    el.loginPassword.type = isHidden ? 'text' : 'password';
+    el.btnTogglePassword.textContent = isHidden ? 'ซ่อน' : 'แสดง';
+  });
+}
 
 el.loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1714,8 +1731,7 @@ el.loginForm.addEventListener('submit', async (e) => {
       el.loginError.hidden = false;
       return;
     }
-    el.loginDialog.close();
-    el.btnLogout.hidden = false;
+    showDashboardView(Boolean(payload.usingDefaultPassword));
     showToast(`เข้าสู่ระบบสำเร็จ (${payload.username})`);
     await loadAllInitialData();
   } catch (err) {
@@ -1729,7 +1745,7 @@ el.loginForm.addEventListener('submit', async (e) => {
 el.btnLogout.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   el.btnLogout.hidden = true;
-  openLoginDialog();
+  showLoginView();
 });
 
 async function loadAllInitialData() {
@@ -1769,12 +1785,12 @@ async function init() {
     const authStatus = await fetch('/api/auth/status').then((r) => r.json());
     state.authEnabled = Boolean(authStatus.authEnabled);
     if (authStatus.authEnabled && !authStatus.authenticated) {
-      openLoginDialog();
+      showLoginView();
       return;
     }
-    el.btnLogout.hidden = !authStatus.authEnabled;
+    showDashboardView(Boolean(authStatus.usingDefaultPassword));
   } catch {
-    // Continue if auth status check unavailable
+    showDashboardView(false);
   }
 
   await loadAllInitialData();

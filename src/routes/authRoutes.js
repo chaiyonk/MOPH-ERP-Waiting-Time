@@ -1,6 +1,7 @@
 const express = require('express');
 const {
   isAuthEnabled,
+  isUsingDefaultPassword,
   getAdminCredentials,
   safeEqual,
   signSessionToken,
@@ -25,7 +26,8 @@ router.get('/status', (req, res) => {
     ok: true,
     authEnabled,
     authenticated: Boolean(user),
-    username: user?.username || null
+    username: user?.username || null,
+    usingDefaultPassword: authEnabled && isUsingDefaultPassword()
   });
 });
 
@@ -58,7 +60,8 @@ router.post('/login', loginRateLimiter, (req, res) => {
     ok: true,
     authEnabled: true,
     authenticated: true,
-    username: expected.username
+    username: expected.username,
+    usingDefaultPassword: isUsingDefaultPassword()
   });
 });
 

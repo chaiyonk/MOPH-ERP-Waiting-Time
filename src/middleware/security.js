@@ -3,15 +3,24 @@ const { getSecretKey } = require('../config/store');
 
 const SESSION_COOKIE_NAME = 'moph_erp_session';
 const SESSION_TTL_MS = Number(process.env.SESSION_TTL_HOURS || 12) * 60 * 60 * 1000;
+const FALLBACK_DEFAULT_PASSWORD = 'admin1234';
 
 function isAuthEnabled() {
-  return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
+  return String(process.env.AUTH_ENABLED || 'true').trim().toLowerCase() !== 'false';
+}
+
+function isUsingDefaultPassword() {
+  const configured = (process.env.ADMIN_PASSWORD || '').trim();
+  return !configured || configured === 'change_this_strong_admin_password';
 }
 
 function getAdminCredentials() {
+  const configured = (process.env.ADMIN_PASSWORD || '').trim();
   return {
     username: (process.env.ADMIN_USERNAME || 'admin').trim(),
-    password: (process.env.ADMIN_PASSWORD || '').trim()
+    password: configured && configured !== 'change_this_strong_admin_password'
+      ? configured
+      : FALLBACK_DEFAULT_PASSWORD
   };
 }
 
@@ -201,6 +210,7 @@ function buildCorsOptions() {
 
 module.exports = {
   isAuthEnabled,
+  isUsingDefaultPassword,
   getAdminCredentials,
   safeEqual,
   signSessionToken,

@@ -8,7 +8,108 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Full-Page Split Login View (Left: Technology, Right: Login Form, Bottom: Footer) -->
+  <div id="login-view" class="login-page" hidden>
+    <main class="login-main">
+      <div class="login-split-card">
+        <!-- Left Panel: Technology & System Highlights -->
+        <section class="login-tech-panel" aria-label="เทคโนโลยีและโครงสร้างระบบ">
+          <div class="tech-brand">
+            <div class="brand-badge brand-badge-lg" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <polyline points="12 7 12 12 15.5 14"/>
+              </svg>
+            </div>
+            <div>
+              <span class="tech-eyebrow">HOSPITAL HIS INTEGRATION</span>
+              <h1 class="tech-title">MOPH-ERP Waiting Time</h1>
+            </div>
+          </div>
+
+          <p class="tech-lead">
+            ระบบดึงข้อมูล ตรวจสอบความถูกต้อง และส่งข้อมูลระยะเวลารอคอยของแต่ละ Clinic รอบเช้า (08:00–16:00) เข้าสู่ MOPH-ERP แบบอัตโนมัติ
+          </p>
+
+          <h2 class="tech-section-heading">เทคโนโลยีและสถาปัตยกรรมระบบ</h2>
+          <div class="tech-grid">
+            <div class="tech-item">
+              <span class="tech-chip">Node.js 20 · Express</span>
+              <p>REST API แยกรายจุดบริการ (SCR–DRUG), CLI Log สด และ Auto-Scheduler วันละ 2 รอบ</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-chip">MariaDB · mysql2</span>
+              <p>Transaction Upsert ตาม <code>vn, stage_code, d_update</code> รองรับ TIS-620 / UTF-8 และ Hot-Reload Pool</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-chip">Docker Compose</span>
+              <p>Non-root Container, Read-only FS, Persistent Volume และระบบอัปเดตเวอร์ชันจาก GitHub</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-chip">Offline-Ready UI</span>
+              <p>SVG Donut &amp; Bar Charts ทำงานได้ 100% บนเครือข่าย LAN โรงพยาบาลโดยไม่พึ่ง CDN ภายนอก</p>
+            </div>
+            <div class="tech-item tech-item-wide">
+              <span class="tech-chip">Security Hardened</span>
+              <p>HMAC-SHA256 HttpOnly Session, AES-256-GCM DB Config, SQL/SSRF Guard, CSP &amp; Rate Limiting</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Panel: Sign-In Form -->
+        <section class="login-form-panel" aria-labelledby="login-title">
+          <div class="login-form-inner">
+            <div class="login-form-header">
+              <span class="badge badge-info">Admin Portal</span>
+              <h2 id="login-title">เข้าสู่ระบบ Dashboard</h2>
+              <p class="muted-text">กรุณาลงชื่อเข้าใช้ด้วยบัญชีผู้ดูแลระบบของโรงพยาบาล</p>
+            </div>
+
+            <form id="login-form" class="login-form" autocomplete="off">
+              <div class="form-field">
+                <label for="login-username">ชื่อผู้ใช้ (Username)</label>
+                <input type="text" id="login-username" class="text-input login-input" required value="admin" autocomplete="username" placeholder="admin">
+              </div>
+
+              <div class="form-field">
+                <label for="login-password">รหัสผ่าน (Password)</label>
+                <div class="password-input-wrap">
+                  <input type="password" id="login-password" class="text-input login-input" required autocomplete="current-password" placeholder="กรอกรหัสผ่านผู้ดูแลระบบ">
+                  <button type="button" id="btn-toggle-password" class="btn-password-toggle" aria-label="แสดงหรือซ่อนรหัสผ่าน">แสดง</button>
+                </div>
+              </div>
+
+              <div id="login-error" class="alert alert-danger" hidden></div>
+
+              <button type="submit" id="btn-login-submit" class="btn btn-primary btn-lg login-submit-btn">
+                เข้าสู่ระบบ Dashboard
+              </button>
+            </form>
+
+            <div class="login-security-note">
+              <span>เชื่อมต่อด้วย Signed HttpOnly Session Cookie</span>
+              <span>ตั้งค่าบัญชีผู้ใช้ในไฟล์ <code>.env</code> (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>)</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      <div class="footer-inner">
+        <span><strong>MOPH-ERP Waiting Time Dashboard</strong> v1.0.0 · Open-Source สำหรับโรงพยาบาล</span>
+        <span class="footer-links">
+          <span>Node.js · MariaDB · Docker</span>
+          <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        </span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="app-shell" class="app-shell" hidden>
+    <div id="default-password-banner" class="alert alert-warning default-pw-banner" hidden>
+      <strong>คำแนะนำความปลอดภัย:</strong> ระบบกำลังใช้รหัสผ่านเริ่มต้น (<code>admin1234</code>) กรุณาตั้งค่า <code>ADMIN_PASSWORD</code> ใหม่ในไฟล์ <code>.env</code> สำหรับการใช้งานจริง
+    </div>
     <!-- Top Header -->
     <header class="app-header">
       <div class="header-brand">
@@ -575,6 +676,16 @@
         </section>
       </div>
     </div>
+
+    <footer class="page-footer dashboard-footer">
+      <div class="footer-inner">
+        <span><strong>MOPH-ERP Waiting Time Dashboard</strong> v1.0.0 · ระบบจัดการระยะเวลารอคอย Clinic รอบเช้า</span>
+        <span class="footer-links">
+          <span>Node.js · MariaDB · Docker</span>
+          <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        </span>
+      </div>
+    </footer>
   </div>
 
   <!-- Confirmation Dialog (Native HTML <dialog>) -->
@@ -585,28 +696,6 @@
       <div class="modal-actions">
         <button type="submit" value="cancel" class="btn btn-secondary">ยกเลิก</button>
         <button type="submit" value="confirm" id="confirm-ok-btn" class="btn btn-primary">ยืนยัน</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Login Dialog (shown when ADMIN_PASSWORD is enabled) -->
-  <dialog id="login-dialog" class="modal-dialog" aria-labelledby="login-title">
-    <form id="login-form" class="modal-content" autocomplete="off">
-      <h3 id="login-title">เข้าสู่ระบบ MOPH-ERP Dashboard</h3>
-      <p class="modal-message">กรุณาลงชื่อเข้าใช้ด้วยบัญชีผู้ดูแลระบบของโรงพยาบาล</p>
-      <div class="login-fields">
-        <div class="form-field">
-          <label for="login-username">Username</label>
-          <input type="text" id="login-username" class="text-input" required value="admin" autocomplete="username">
-        </div>
-        <div class="form-field">
-          <label for="login-password">Password</label>
-          <input type="password" id="login-password" class="text-input" required autocomplete="current-password">
-        </div>
-      </div>
-      <div id="login-error" class="alert alert-danger" hidden></div>
-      <div class="modal-actions login-actions">
-        <button type="submit" id="btn-login-submit" class="btn btn-primary">เข้าสู่ระบบ</button>
       </div>
     </form>
   </dialog>
