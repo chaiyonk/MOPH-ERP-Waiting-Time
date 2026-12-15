@@ -7,12 +7,15 @@ const DEFAULT_QUERIES = {
     detail: 'พยาบาลซักประวัติ',
     description: 'ดึงเวลาตั้งแต่ลงทะเบียน (ovst.vstdttm) ถึงเวลาพยาบาลซักประวัติ (visit_time_log.vstdttm) รอบ 08:00-16:00',
     sql: `SELECT
-  b.vn,
-  b.cln AS clinic_code,
+  b.vn AS vn,
   'SCR' AS stage_code,
-  'พยาบาลซักประวัติ' AS detail,
+  'LIC' AS reference_type,
+  b.register AS reference_code,
+  b.cln AS clinic_code,
+  'G' AS clinic_type,
   b.vstdttm AS time_start,
   a.vstdttm AS time_end,
+  'พยาบาลซักประวัติ' AS detail,
   a.vstdttm AS d_update
 FROM visit_time_log a
 INNER JOIN ovst b ON a.vn = b.vn
@@ -25,12 +28,15 @@ WHERE DATE(b.vstdttm) = ?
     detail: 'พบแพทย์',
     description: 'ดึงเวลาพบแพทย์จาก visit_time_log โดยจำลองเวลาสิ้นสุด +5 ถึง +20 นาที รอบ 08:00-16:00',
     sql: `SELECT
-  b.vn,
-  b.cln AS clinic_code,
+  b.vn AS vn,
   'PE' AS stage_code,
-  'พบแพทย์' AS detail,
+  'LIC' AS reference_type,
+  b.register AS reference_code,
+  b.cln AS clinic_code,
+  'G' AS clinic_type,
   a.vstdttm AS time_start,
   DATE_ADD(a.vstdttm, INTERVAL FLOOR(5 + (RAND() * 16)) MINUTE) AS time_end,
+  'พบแพทย์' AS detail,
   a.vstdttm AS d_update
 FROM visit_time_log a
 INNER JOIN ovst b ON a.vn = b.vn
@@ -43,12 +49,15 @@ WHERE DATE(b.vstdttm) = ?
     detail: 'ส่งตรวจห้องปฏิบัติการ',
     description: 'ดึงเวลาส่งตรวจ LAB (senddate+sendtime) ถึงเวลารับตรวจ/รายงาน (srvdate+srvtime) รอบ 08:00-16:00',
     sql: `SELECT
-  b.vn,
-  b.cln AS clinic_code,
+  b.vn AS vn,
   'LAB' AS stage_code,
-  'ส่งตรวจห้องปฏิบัติการ' AS detail,
+  'LIC' AS reference_type,
+  b.register AS reference_code,
+  b.cln AS clinic_code,
+  'G' AS clinic_type,
   STR_TO_DATE(CONCAT(a.senddate, ' ', LPAD(a.sendtime, 4, '0')), '%Y-%m-%d %H%i') AS time_start,
   STR_TO_DATE(CONCAT(a.srvdate, ' ', LPAD(a.srvtime, 4, '0')), '%Y-%m-%d %H%i') AS time_end,
+  'ส่งตรวจห้องปฏิบัติการ' AS detail,
   COALESCE(
     STR_TO_DATE(CONCAT(a.srvdate, ' ', LPAD(a.srvtime, 4, '0')), '%Y-%m-%d %H%i'),
     STR_TO_DATE(CONCAT(a.senddate, ' ', LPAD(a.sendtime, 4, '0')), '%Y-%m-%d %H%i'),
@@ -65,15 +74,18 @@ WHERE DATE(b.vstdttm) = ?
     detail: 'ส่งตรวจรังสี',
     description: 'ดึงเวลาส่งตรวจ X-Ray (xrydate+xrytime) โดยคำนวณเวลาสิ้นสุด +5 ถึง +10 นาที รอบ 08:00-16:00',
     sql: `SELECT
-  b.vn,
-  b.cln AS clinic_code,
+  b.vn AS vn,
   'XRAY' AS stage_code,
-  'ส่งตรวจรังสี' AS detail,
+  'LIC' AS reference_type,
+  b.register AS reference_code,
+  b.cln AS clinic_code,
+  'G' AS clinic_type,
   STR_TO_DATE(CONCAT(a.xrydate, ' ', LPAD(a.xrytime, 4, '0')), '%Y-%m-%d %H%i') AS time_start,
   DATE_ADD(
     STR_TO_DATE(CONCAT(a.xrydate, ' ', LPAD(a.xrytime, 4, '0')), '%Y-%m-%d %H%i'),
     INTERVAL FLOOR(5 + (RAND() * 6)) MINUTE
   ) AS time_end,
+  'ส่งตรวจรังสี' AS detail,
   COALESCE(
     STR_TO_DATE(CONCAT(a.xrydate, ' ', LPAD(a.xrytime, 4, '0')), '%Y-%m-%d %H%i'),
     b.vstdttm
@@ -89,10 +101,12 @@ WHERE DATE(b.vstdttm) = ?
     detail: 'รับยา',
     description: 'ดึงเวลาคิวรับยาจาก que_order (fallback +15 นาที และจำกัดสูงสุด +30 นาที) รอบ 08:00-16:00',
     sql: `SELECT
-  b.vn,
-  b.cln AS clinic_code,
+  b.vn AS vn,
   'DRUG' AS stage_code,
-  'รับยา' AS detail,
+  'LIC' AS reference_type,
+  MAX(b.register) AS reference_code,
+  b.cln AS clinic_code,
+  'G' AS clinic_type,
   MAX(TIMESTAMP(a.create_date, a.start_time)) AS time_start,
   CASE
     WHEN MAX(TIMESTAMP(a.create_date, a.call_time)) IS NULL
@@ -106,6 +120,7 @@ WHERE DATE(b.vstdttm) = ?
       THEN DATE_ADD(MAX(TIMESTAMP(a.create_date, a.start_time)), INTERVAL 30 MINUTE)
     ELSE MAX(TIMESTAMP(a.create_date, a.call_time))
   END AS time_end,
+  'รับยา' AS detail,
   MAX(TIMESTAMP(a.create_date, a.start_time)) AS d_update
 FROM ovst b
 INNER JOIN que_order a

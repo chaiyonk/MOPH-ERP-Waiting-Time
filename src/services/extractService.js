@@ -6,12 +6,11 @@ const logger = require('../utils/logger');
 
 async function resolveTargetColumns(conn, cleanSql, selectParams) {
   const [tableCols] = await conn.query('SHOW COLUMNS FROM visit_timestamp');
-  const allCols = tableCols.map((c) => c.Field);
   const nonAutoCols = tableCols
     .filter((c) => !String(c.Extra || '').toLowerCase().includes('auto_increment'))
     .map((c) => c.Field);
 
-  const canonicalByLower = new Map(allCols.map((col) => [col.toLowerCase(), col]));
+  const canonicalByLower = new Map(nonAutoCols.map((col) => [col.toLowerCase(), col]));
 
   const [, selectFields] = await conn.query(
     `SELECT * FROM (${cleanSql}) AS _meta_probe LIMIT 0`,
@@ -19,7 +18,7 @@ async function resolveTargetColumns(conn, cleanSql, selectParams) {
   );
   const selectNames = (selectFields || []).map((f) => String(f.name || '').trim());
 
-  // 1. Exact alias match (all selected column names exist in visit_timestamp and are unique)
+  // 1. Exact alias match against non-auto-increment columns (never insert into AUTO_INCREMENT id)
   const lowerNames = selectNames.map((n) => n.toLowerCase());
   const allExist = selectNames.length > 0 && lowerNames.every((n) => canonicalByLower.has(n));
   const allUnique = new Set(lowerNames).size === lowerNames.length;
@@ -30,7 +29,7 @@ async function resolveTargetColumns(conn, cleanSql, selectParams) {
     };
   }
 
-  // 2. Positional match against non-auto-increment columns
+  // 2. Positional match against non-auto-increment columns ONLY (never touch AUTO_INCREMENT id)
   if (selectNames.length === nonAutoCols.length) {
     return {
       columns: nonAutoCols,
@@ -38,18 +37,9 @@ async function resolveTargetColumns(conn, cleanSql, selectParams) {
     };
   }
 
-  // 3. Positional match against all columns
-  if (selectNames.length === allCols.length) {
-    return {
-      columns: allCols,
-      mode: 'positional-all'
-    };
-  }
-
   throw new Error(
-    `จำนวนคอลัมน์ไม่ตรงกัน: SQL ส่งคืน ${selectNames.length} คอลัมน์ (${selectNames.join(', ')}) ` +
-    `แต่ตาราง visit_timestamp มี ${nonAutoCols.length} คอลัมน์ที่ต้องระบุ (${nonAutoCols.join(', ')}) — ` +
-    `กรุณาใส่ AS <ชื่อคอลัมน์> ให้ตรงกับตาราง visit_timestamp หรือจัดจำนวนคอลัมน์ให้ตรงกัน`
+    `จำนวนคอลัมน์ไม่ตรงกัน (ไม่รวม id auto_increment): SQL ส่งคืน ${selectNames.length} คอลัมน์ (${selectNames.join(', ')}) ` +
+    `แต่ตาราง visit_timestamp ต้องการ ${nonAutoCols.length} คอลัมน์ (${nonAutoCols.join(', ')})`
   );
 }
 
