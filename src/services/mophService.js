@@ -7,6 +7,7 @@ const {
   resetMophConfig
 } = require('../config/store');
 const { getDashboardSummary } = require('./dashboardService');
+const logger = require('../utils/logger');
 
 function isBlockedMetadataHost(hostname) {
   const h = String(hostname || '').trim().toLowerCase();
@@ -120,6 +121,14 @@ async function submitToMophErp(dateStr) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs);
 
+  logger.info('MOPH-SUBMIT', 'START', {
+    date: dateStr,
+    method: 'POST',
+    url: targetUrl,
+    rows: recordCount,
+    anomalies: anomalyCount
+  });
+
   let httpStatus = 0;
   let ok = false;
   let responseBody = '';
@@ -153,6 +162,23 @@ async function submitToMophErp(dateStr) {
   }
 
   const durationMs = Date.now() - started;
+  if (ok) {
+    logger.info('MOPH-SUBMIT', 'OK', {
+      date: dateStr,
+      status: httpStatus,
+      durationMs,
+      response: responseBody
+    });
+  } else {
+    logger.error('MOPH-SUBMIT', 'FAILED', {
+      date: dateStr,
+      status: httpStatus,
+      durationMs,
+      error: errorMessage || `HTTP ${httpStatus}`,
+      response: responseBody
+    });
+  }
+
   const entry = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
     date: dateStr,

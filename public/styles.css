@@ -929,6 +929,58 @@ td.num {
   max-height: 280px;
 }
 
+/* CLI Log Console */
+.cli-log-panel {
+  margin-top: 14px;
+  border: 1px solid #1e293b;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #0b1220;
+}
+
+.cli-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 12px;
+  background: #162033;
+  border-bottom: 1px solid #1e293b;
+}
+
+.cli-log-title {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.cli-log-btn {
+  color: #cbd5e1;
+  border-color: #334155;
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 0.76rem;
+}
+
+.cli-log-btn:hover:not(:disabled) {
+  background: #1e293b;
+  color: #ffffff;
+}
+
+.cli-log-body {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #a7f3d0;
+  background: #0b1220;
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Native Dialog */
 .modal-dialog {
   border: 1px solid var(--border);

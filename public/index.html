@@ -84,6 +84,14 @@
               <div id="stage-switches-grid" class="stage-switches-grid" aria-live="polite">
                 <!-- Rendered by JS -->
               </div>
+
+              <div class="cli-log-panel">
+                <div class="cli-log-header">
+                  <span class="cli-log-title">CLI Log — ดึงข้อมูล (Extract / Run All)</span>
+                  <button type="button" id="btn-refresh-extract-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                </div>
+                <pre id="extract-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)</pre>
+              </div>
             </div>
 
             <!-- KPI Cards -->
@@ -416,6 +424,14 @@
                   </div>
                 </div>
                 <pre id="submit-res-body" class="code-block"></pre>
+              </div>
+
+              <div class="cli-log-panel">
+                <div class="cli-log-header">
+                  <span class="cli-log-title">CLI Log — ส่งข้อมูล MOPH-ERP</span>
+                  <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                </div>
+                <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
               </div>
             </div>
 

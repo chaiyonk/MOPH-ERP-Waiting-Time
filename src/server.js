@@ -18,6 +18,7 @@ const {
 const { closePool } = require('./db/poolManager');
 const { getTodayBangkok } = require('./utils/validators');
 const { getMophConfig } = require('./services/mophService');
+const logger = require('./utils/logger');
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
@@ -52,6 +53,15 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 
 // Protected API Routes
+app.get('/api/logs', apiRateLimiter, requireAuth, (req, res) => {
+  const tag = req.query.tag ? String(req.query.tag).trim().toUpperCase() : null;
+  const limit = Number(req.query.limit || 100);
+  res.json({
+    ok: true,
+    data: logger.getRecentLogs(tag, limit)
+  });
+});
+
 app.use('/api/extract', apiRateLimiter, requireAuth, extractRoutes);
 app.use('/api/queries', apiRateLimiter, requireAuth, queryRoutes);
 app.use('/api/db', apiRateLimiter, requireAuth, dbRoutes);

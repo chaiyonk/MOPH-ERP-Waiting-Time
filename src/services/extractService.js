@@ -2,6 +2,7 @@ const { getPool } = require('../db/poolManager');
 const { loadQueries } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
 const { validateSafeSelectSql, countPlaceholders } = require('../utils/validators');
+const logger = require('../utils/logger');
 
 async function extractStage(stageCode, dateStr) {
   const queries = loadQueries();
@@ -20,6 +21,7 @@ async function extractStage(stageCode, dateStr) {
   const pool = getPool();
   const conn = await pool.getConnection();
   const started = Date.now();
+  logger.info('EXTRACT', 'START', { stage: stageCode, date: dateStr });
 
   try {
     await conn.beginTransaction();
@@ -40,16 +42,34 @@ async function extractStage(stageCode, dateStr) {
 
     await conn.commit();
 
+    const durationMs = Date.now() - started;
+    const deletedRows = deleteResult.affectedRows || 0;
+    const insertedRows = insertResult.affectedRows || 0;
+
+    logger.info('EXTRACT', 'OK', {
+      stage: stageCode,
+      date: dateStr,
+      deleted: deletedRows,
+      inserted: insertedRows,
+      durationMs
+    });
+
     return {
       stage_code: stageCode,
       label: stageConfig.label,
       date: dateStr,
-      deletedRows: deleteResult.affectedRows || 0,
-      insertedRows: insertResult.affectedRows || 0,
-      durationMs: Date.now() - started
+      deletedRows,
+      insertedRows,
+      durationMs
     };
   } catch (err) {
     await conn.rollback().catch(() => {});
+    logger.error('EXTRACT', 'FAILED', {
+      stage: stageCode,
+      date: dateStr,
+      durationMs: Date.now() - started,
+      error: err.message
+    });
     throw err;
   } finally {
     conn.release();
@@ -73,14 +93,29 @@ async function clearStage(stageCode, dateStr) {
 
     await conn.commit();
 
+    const durationMs = Date.now() - started;
+    const deletedRows = deleteResult.affectedRows || 0;
+    logger.warn('EXTRACT', 'CLEAR', {
+      stage: stageCode,
+      date: dateStr,
+      deleted: deletedRows,
+      durationMs
+    });
+
     return {
       stage_code: stageCode,
       date: dateStr,
-      deletedRows: deleteResult.affectedRows || 0,
-      durationMs: Date.now() - started
+      deletedRows,
+      durationMs
     };
   } catch (err) {
     await conn.rollback().catch(() => {});
+    logger.error('EXTRACT', 'CLEAR_FAILED', {
+      stage: stageCode,
+      date: dateStr,
+      durationMs: Date.now() - started,
+      error: err.message
+    });
     throw err;
   } finally {
     conn.release();
@@ -93,6 +128,8 @@ async function extractAll(dateStr) {
   let totalInserted = 0;
   let totalDeleted = 0;
   let failedCount = 0;
+
+  logger.info('EXTRACT-ALL', 'START', { date: dateStr, stages: STAGE_ORDER.join(',') });
 
   for (const stage of STAGE_ORDER) {
     try {
@@ -111,12 +148,22 @@ async function extractAll(dateStr) {
     }
   }
 
+  const durationMs = Date.now() - started;
+  const logFn = failedCount > 0 ? logger.warn : logger.info;
+  logFn('EXTRACT-ALL', 'DONE', {
+    date: dateStr,
+    totalDeleted,
+    totalInserted,
+    failedCount,
+    durationMs
+  });
+
   return {
     date: dateStr,
     totalInserted,
     totalDeleted,
     failedCount,
-    durationMs: Date.now() - started,
+    durationMs,
     results
   };
 }

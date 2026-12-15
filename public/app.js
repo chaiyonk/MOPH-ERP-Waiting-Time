@@ -43,6 +43,8 @@ const el = {
   stageSwitchesGrid: document.getElementById('stage-switches-grid'),
   btnExtractAll: document.getElementById('btn-extract-all'),
   btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
+  extractCliLog: document.getElementById('extract-cli-log'),
+  btnRefreshExtractLogs: document.getElementById('btn-refresh-extract-logs'),
 
   kpiDistinctVn: document.getElementById('kpi-distinct-vn'),
   kpiTotalRows: document.getElementById('kpi-total-rows'),
@@ -116,6 +118,8 @@ const el = {
   submitResBody: document.getElementById('submit-res-body'),
   btnRefreshHistory: document.getElementById('btn-refresh-history'),
   historyTbody: document.getElementById('history-tbody'),
+  submitCliLog: document.getElementById('submit-cli-log'),
+  btnRefreshSubmitLogs: document.getElementById('btn-refresh-submit-logs'),
 
   confirmDialog: document.getElementById('confirm-dialog'),
   confirmTitle: document.getElementById('confirm-title'),
@@ -216,6 +220,7 @@ function activateMainTab(tabBtn) {
     loadMophConfig();
     updateSubmitPreview();
     loadSubmitHistory();
+    loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
   }
 }
 
@@ -446,6 +451,7 @@ async function runExtractStage(stage) {
   } finally {
     state.busyStages.delete(stage);
     await loadDashboard();
+    await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
   }
 }
 
@@ -462,6 +468,7 @@ async function runClearStage(stage) {
   } finally {
     state.busyStages.delete(stage);
     await loadDashboard();
+    await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
   }
 }
 
@@ -485,6 +492,7 @@ el.btnExtractAll.addEventListener('click', async () => {
     state.busyStages.clear();
     el.btnExtractAll.disabled = false;
     await loadDashboard();
+    await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
   }
 });
 
@@ -1028,6 +1036,7 @@ el.btnSubmitMoph.addEventListener('click', async () => {
         showToast(`ส่งข้อมูลไม่สำเร็จ: ${d.errorMessage || `HTTP ${d.httpStatus}`}`, 'error');
       }
       await loadSubmitHistory();
+      await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
     } else {
       showToast(payload.error || 'ส่งข้อมูลไม่สำเร็จ', 'error');
     }
@@ -1080,6 +1089,30 @@ async function loadSubmitHistory() {
 }
 
 el.btnRefreshHistory.addEventListener('click', loadSubmitHistory);
+
+/* ==================== CLI LOGS ==================== */
+async function loadCliLogs(tag, targetEl, emptyText) {
+  if (!targetEl) return;
+  try {
+    const { data } = await apiFetch(`/api/logs?tag=${encodeURIComponent(tag)}&limit=80`);
+    if (!data || data.length === 0) {
+      targetEl.textContent = emptyText;
+      return;
+    }
+    targetEl.textContent = data.map((item) => item.line).join('\n');
+    targetEl.scrollTop = targetEl.scrollHeight;
+  } catch {
+    // Keep existing text if unavailable
+  }
+}
+
+el.btnRefreshExtractLogs.addEventListener('click', () => {
+  loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
+});
+
+el.btnRefreshSubmitLogs.addEventListener('click', () => {
+  loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
+});
 
 /* ==================== GLOBAL DATE & INIT ==================== */
 el.globalDate.addEventListener('change', () => {
@@ -1152,7 +1185,15 @@ el.btnLogout.addEventListener('click', async () => {
 });
 
 async function loadAllInitialData() {
-  await Promise.all([loadQueries(), loadDbConfig(), loadMophConfig(), checkDbHealthSilent(), loadSubmitHistory()]);
+  await Promise.all([
+    loadQueries(),
+    loadDbConfig(),
+    loadMophConfig(),
+    checkDbHealthSilent(),
+    loadSubmitHistory(),
+    loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)'),
+    loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)')
+  ]);
   await loadDashboard();
 }
 
