@@ -40,6 +40,9 @@ services:
       - MOPH_ERP_PATH_TEMPLATE=${MOPH_ERP_PATH_TEMPLATE:-/auto-submit/date/{date}}
       - MOPH_ERP_ALLOWED_HOSTS=${MOPH_ERP_ALLOWED_HOSTS:-}
       - MOPH_ERP_TIMEOUT_MS=${MOPH_ERP_TIMEOUT_MS:-60000}
+      - ENABLE_WEB_UPDATER=${ENABLE_WEB_UPDATER:-false}
+      - GITHUB_REPO=${GITHUB_REPO:-chaiyonk/MOPH-ERP-Waiting-Time}
+      - GITHUB_BRANCH=${GITHUB_BRANCH:-main}
       - CONFIG_SECRET=${CONFIG_SECRET:-}
     volumes:
       # เก็บ SQL Query ที่แก้ไข, DB Config, MOPH API Config และประวัติการส่งแบบ Persistent

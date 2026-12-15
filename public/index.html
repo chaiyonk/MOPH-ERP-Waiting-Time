@@ -40,6 +40,10 @@
           <span class="status-dot"></span>
           <span id="db-status-text">กำลังตรวจสอบ DB...</span>
         </div>
+        <button type="button" id="btn-open-updater" class="btn btn-secondary btn-sm updater-trigger-btn" title="ตรวจสอบเวอร์ชันและอัปเดตระบบจาก GitHub">
+          <span>อัปเดตระบบ</span>
+          <span id="update-available-dot" class="update-dot" hidden></span>
+        </button>
         <button type="button" id="btn-logout" class="btn btn-ghost btn-sm" hidden>ออกจากระบบ</button>
       </div>
     </header>
@@ -605,6 +609,28 @@
         <button type="submit" id="btn-login-submit" class="btn btn-primary">เข้าสู่ระบบ</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- System Updater Dialog -->
+  <dialog id="updater-dialog" class="modal-dialog modal-dialog-wide" aria-labelledby="updater-title">
+    <div class="modal-content">
+      <div class="card-header-compact">
+        <h3 id="updater-title">อัปเดตระบบจาก GitHub (Pull &amp; Rebuild)</h3>
+        <button type="button" id="btn-close-updater" class="btn btn-ghost btn-sm">ปิด</button>
+      </div>
+      <div id="updater-info-box" class="updater-info-box">
+        <span class="muted-text">กำลังตรวจสอบเวอร์ชันจาก GitHub...</span>
+      </div>
+      <div class="updater-cmd-row">
+        <code id="updater-cmd-text">git pull &amp;&amp; docker compose up -d --build</code>
+        <button type="button" id="btn-copy-update-cmd" class="btn btn-ghost btn-sm">คัดลอกคำสั่ง</button>
+      </div>
+      <div id="updater-status-alert" class="alert" hidden></div>
+      <div class="modal-actions login-actions">
+        <button type="button" id="btn-check-version" class="btn btn-secondary btn-sm">เช็กเวอร์ชันใหม่</button>
+        <button type="button" id="btn-trigger-update" class="btn btn-primary btn-sm">อัปเดตระบบเดี๋ยวนี้ (Pull &amp; Rebuild)</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Toast Container -->

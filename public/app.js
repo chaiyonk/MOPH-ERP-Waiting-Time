@@ -30,6 +30,16 @@ const el = {
   schedulerHeaderText: document.getElementById('scheduler-header-text'),
   dbStatusPill: document.getElementById('db-status-pill'),
   dbStatusText: document.getElementById('db-status-text'),
+  btnOpenUpdater: document.getElementById('btn-open-updater'),
+  updateAvailableDot: document.getElementById('update-available-dot'),
+  updaterDialog: document.getElementById('updater-dialog'),
+  btnCloseUpdater: document.getElementById('btn-close-updater'),
+  updaterInfoBox: document.getElementById('updater-info-box'),
+  updaterCmdText: document.getElementById('updater-cmd-text'),
+  btnCopyUpdateCmd: document.getElementById('btn-copy-update-cmd'),
+  updaterStatusAlert: document.getElementById('updater-status-alert'),
+  btnCheckVersion: document.getElementById('btn-check-version'),
+  btnTriggerUpdate: document.getElementById('btn-trigger-update'),
   btnLogout: document.getElementById('btn-logout'),
 
   loginDialog: document.getElementById('login-dialog'),
@@ -661,6 +671,57 @@ function renderStageChart(stages) {
   `;
 }
 
+const DONUT_COLORS = [
+  '#0d7a6f',
+  '#1d63b8',
+  '#2563eb',
+  '#0891b2',
+  '#7c3aed',
+  '#db2777',
+  '#ea580c',
+  '#d97706',
+  '#16a34a',
+  '#4f46e5',
+  '#0284c7',
+  '#64748b'
+];
+
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad)
+  };
+}
+
+function describeDonutArc(cx, cy, rOuter, rInner, startAngle, endAngle) {
+  const sweep = endAngle - startAngle;
+  if (sweep >= 359.99) {
+    // Full circle donut
+    return [
+      `M ${cx} ${cy - rOuter}`,
+      `A ${rOuter} ${rOuter} 0 1 1 ${cx - 0.01} ${cy - rOuter}`,
+      `Z`,
+      `M ${cx} ${cy - rInner}`,
+      `A ${rInner} ${rInner} 0 1 0 ${cx - 0.01} ${cy - rInner}`,
+      `Z`
+    ].join(' ');
+  }
+  const outerStart = polarToCartesian(cx, cy, rOuter, startAngle);
+  const outerEnd = polarToCartesian(cx, cy, rOuter, endAngle);
+  const innerEnd = polarToCartesian(cx, cy, rInner, endAngle);
+  const innerStart = polarToCartesian(cx, cy, rInner, startAngle);
+  const largeArc = sweep > 180 ? 1 : 0;
+
+  return [
+    `M ${outerStart.x.toFixed(2)} ${outerStart.y.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${outerEnd.x.toFixed(2)} ${outerEnd.y.toFixed(2)}`,
+    `L ${innerEnd.x.toFixed(2)} ${innerEnd.y.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${innerStart.x.toFixed(2)} ${innerStart.y.toFixed(2)}`,
+    'Z'
+  ].join(' ');
+}
+
 function renderClinicChart(clinics) {
   if (!clinics || clinics.length === 0) {
     el.chartClinic.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลคลินิกสำหรับวันที่เลือก</div>';
@@ -668,36 +729,86 @@ function renderClinicChart(clinics) {
   }
 
   const top = clinics.slice(0, 12);
-  const maxAvg = Math.max(10, ...top.map((c) => c.avg_wait_min || 0));
-  const rowH = 26;
-  const W = 540;
-  const H = Math.max(220, top.length * rowH + 34);
-  const labelW = 74;
-  const rightPad = 95;
-  const plotW = W - labelW - rightPad;
+  const totalVn = top.reduce((sum, c) => sum + (Number(c.distinct_vn) || 0), 0);
+  if (totalVn <= 0) {
+    el.chartClinic.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูล VN สำหรับวันที่เลือก</div>';
+    return;
+  }
 
-  const rowsSvg = top.map((c, idx) => {
-    const y = 20 + idx * rowH;
-    const avg = c.avg_wait_min || 0;
-    const barW = Math.max(2, (avg / maxAvg) * plotW);
-    const fill = c.anomaly_count > 0 ? '#f59e0b' : '#1d63b8';
+  const weightedAvgSum = top.reduce(
+    (sum, c) => sum + (c.avg_wait_min !== null ? Number(c.avg_wait_min) * Number(c.distinct_vn || 0) : 0),
+    0
+  );
+  const overallAvg = weightedAvgSum / totalVn;
+
+  let currentAngle = 0;
+  const slicesSvg = top.map((c, idx) => {
+    const vn = Number(c.distinct_vn) || 0;
+    const pct = (vn / totalVn) * 100;
+    const sweep = (vn / totalVn) * 360;
+    const startAngle = currentAngle;
+    const endAngle = currentAngle + sweep;
+    currentAngle = endAngle;
+
+    const color = DONUT_COLORS[idx % DONUT_COLORS.length];
+    const pathD = describeDonutArc(100, 100, 88, 52, startAngle, endAngle);
+    const avgLabel = c.avg_wait_min !== null ? `${fmtNum(c.avg_wait_min, 1)} นาที` : '-';
 
     return `
-      <g>
-        <text x="${labelW - 8}" y="${y + 14}" text-anchor="end" font-size="11" font-weight="700" fill="#1e293b">${escapeHtml(c.clinic_code)}</text>
-        <rect x="${labelW}" y="${y + 3}" width="${barW}" height="15" rx="4" fill="${fill}">
-          <title>คลินิก ${escapeHtml(c.clinic_code)}: เฉลี่ย ${fmtNum(avg, 1)} นาที (${fmtNum(c.distinct_vn)} VN)</title>
-        </rect>
-        <text x="${labelW + barW + 6}" y="${y + 14}" font-size="11" fill="#334155">${fmtNum(avg, 1)} น. (${fmtNum(c.distinct_vn)} VN)</text>
-      </g>
+      <path
+        d="${pathD}"
+        fill="${color}"
+        fill-rule="evenodd"
+        stroke="#ffffff"
+        stroke-width="1.5"
+        class="donut-slice"
+        data-clinic="${escapeHtml(c.clinic_code)}"
+      >
+        <title>คลินิก ${escapeHtml(c.clinic_code)}: ${fmtNum(vn)} VN (${pct.toFixed(1)}%) | เฉลี่ย ${avgLabel}</title>
+      </path>
+    `;
+  }).join('');
+
+  const legendHtml = top.map((c, idx) => {
+    const vn = Number(c.distinct_vn) || 0;
+    const pct = ((vn / totalVn) * 100).toFixed(1);
+    const color = DONUT_COLORS[idx % DONUT_COLORS.length];
+    const avgText = c.avg_wait_min !== null ? `${fmtNum(c.avg_wait_min, 1)} น.` : '-';
+    const warnMark = c.anomaly_count > 0 ? ' ⚠' : '';
+
+    return `
+      <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(c.clinic_code)}">
+        <span class="donut-swatch" style="background:${color}"></span>
+        <span class="donut-legend-meta">
+          <span class="donut-legend-code">${escapeHtml(c.clinic_code)}${warnMark}</span>
+          <span class="donut-legend-val">${fmtNum(vn)} VN (${pct}%) · ${avgText}</span>
+        </span>
+      </button>
     `;
   }).join('');
 
   el.chartClinic.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="กราฟเวลารอคอยเฉลี่ยแยกตามคลินิก">
-      ${rowsSvg}
-    </svg>
+    <div class="donut-layout">
+      <svg viewBox="0 0 200 200" class="donut-svg" role="img" aria-label="กราฟวงกลมจำนวน VN และเวลารอคอยเฉลี่ยแยกตามคลินิก Top 12">
+        ${slicesSvg}
+        <text x="100" y="93" text-anchor="middle" font-size="18" font-weight="800" fill="#152232">${fmtNum(totalVn)}</text>
+        <text x="100" y="109" text-anchor="middle" font-size="10" font-weight="600" fill="#55657a">VN (Top ${top.length})</text>
+        <text x="100" y="124" text-anchor="middle" font-size="10" font-weight="700" fill="#0d7a6f">เฉลี่ย ${fmtNum(overallAvg, 1)} น.</text>
+      </svg>
+      <div class="donut-legend">${legendHtml}</div>
+    </div>
   `;
+
+  el.chartClinic.querySelectorAll('[data-clinic]').forEach((node) => {
+    node.addEventListener('click', () => {
+      const clinicCode = node.dataset.clinic;
+      if (!clinicCode) return;
+      el.filterClinic.value = clinicCode;
+      state.rawPage = 1;
+      loadRawRecords();
+      el.rawDataTbody.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
 }
 
 function renderClinicSummaryTable() {
@@ -1449,6 +1560,126 @@ el.btnToday.addEventListener('click', () => {
   loadDashboard();
 });
 
+/* ==================== SYSTEM UPDATER ==================== */
+let updaterPollTimer = null;
+
+function renderUpdaterInfo(data) {
+  if (!data) return;
+  el.updateAvailableDot.hidden = !data.hasUpdate;
+
+  const remoteHtml = data.remote?.reachable
+    ? `<div><strong>GitHub ล่าสุด (${escapeHtml(data.branch)}):</strong> <code>${escapeHtml(data.remote.sha)}</code> — ${escapeHtml(data.remote.message)}</div>`
+    : `<div class="muted-text">ไม่สามารถดึงข้อมูลจาก GitHub ได้ (${escapeHtml(data.remote?.error || 'Offline')})</div>`;
+
+  const currentHtml = `<div><strong>เวอร์ชันปัจจุบัน:</strong> <code>v${escapeHtml(data.appVersion)}</code> ${data.currentSha ? `(Commit <code>${escapeHtml(data.currentSha)}</code>)` : ''}</div>`;
+
+  const modeHtml = data.webUpdaterEnabled
+    ? `<div><strong>โหมด Web Updater:</strong> <span class="badge badge-success">เปิดใช้งาน (พร้อมกดอัปเดต)</span></div>`
+    : `<div><strong>โหมด Web Updater:</strong> <span class="badge badge-warning">ยังไม่เปิดใช้งาน</span> <span class="muted-text">(ตั้ง <code>ENABLE_WEB_UPDATER=true</code> ใน <code>.env</code> และติดตั้ง <code>scripts/host-updater.sh</code> บน Host)</span></div>`;
+
+  el.updaterInfoBox.innerHTML = currentHtml + remoteHtml + modeHtml;
+  el.btnTriggerUpdate.disabled = !data.webUpdaterEnabled || data.pendingRequest || data.lastUpdate?.status === 'RUNNING';
+
+  if (data.lastUpdate) {
+    const st = data.lastUpdate.status;
+    el.updaterStatusAlert.hidden = false;
+    el.updaterStatusAlert.className = `alert ${
+      st === 'SUCCESS' ? 'alert-success' : st === 'FAILED' ? 'alert-danger' : 'alert-warning'
+    }`;
+    el.updaterStatusAlert.textContent = `[${st}] ${data.lastUpdate.message || ''} (${fmtDateTime(data.lastUpdate.updatedAt)})`;
+  }
+}
+
+async function checkSystemVersion(checkRemote = true) {
+  try {
+    const { data } = await apiFetch(`/api/system/version?remote=${checkRemote ? 'true' : 'false'}`);
+    renderUpdaterInfo(data);
+    return data;
+  } catch (err) {
+    if (el.updaterDialog.open) {
+      el.updaterInfoBox.innerHTML = `<span class="text-danger">ตรวจสอบเวอร์ชันไม่สำเร็จ: ${escapeHtml(err.message)}</span>`;
+    }
+    return null;
+  }
+}
+
+function startUpdaterStatusPoll() {
+  if (updaterPollTimer) return;
+  let attempts = 0;
+  updaterPollTimer = setInterval(async () => {
+    attempts += 1;
+    try {
+      const res = await fetch('/api/system/version?remote=false');
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (payload?.data) {
+        renderUpdaterInfo(payload.data);
+        const st = payload.data.lastUpdate?.status;
+        if (st === 'SUCCESS') {
+          clearInterval(updaterPollTimer);
+          updaterPollTimer = null;
+          showToast('อัปเดตระบบสำเร็จ! กำลังรีเฟรชหน้าเว็บ...');
+          setTimeout(() => window.location.reload(), 1500);
+        } else if (st === 'FAILED' || attempts > 45) {
+          clearInterval(updaterPollTimer);
+          updaterPollTimer = null;
+        }
+      }
+    } catch {
+      // Container is restarting — keep polling until it comes back up!
+      el.updaterStatusAlert.hidden = false;
+      el.updaterStatusAlert.className = 'alert alert-warning';
+      el.updaterStatusAlert.textContent = 'Container กำลัง Rebuild & Restart กรุณารอสักครู่...';
+    }
+  }, 3000);
+}
+
+el.btnOpenUpdater.addEventListener('click', () => {
+  el.updaterStatusAlert.hidden = true;
+  el.updaterDialog.showModal();
+  checkSystemVersion(true);
+});
+
+el.btnCloseUpdater.addEventListener('click', () => {
+  el.updaterDialog.close();
+});
+
+el.btnCheckVersion.addEventListener('click', () => {
+  el.updaterInfoBox.innerHTML = '<span class="muted-text">กำลังตรวจสอบเวอร์ชันจาก GitHub...</span>';
+  checkSystemVersion(true);
+});
+
+el.btnCopyUpdateCmd.addEventListener('click', async () => {
+  const text = 'git pull && docker compose up -d --build';
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('คัดลอกคำสั่งอัปเดตแล้ว');
+  } catch {
+    showToast('คัดลอกไม่สำเร็จ กรุณาคัดลอกข้อความด้วยตนเอง', 'warning');
+  }
+});
+
+el.btnTriggerUpdate.addEventListener('click', async () => {
+  const ok = await confirmAction(
+    'ยืนยันอัปเดตระบบ (git pull && docker compose up -d --build)?',
+    'ระบบจะส่งคำสั่งไปยัง Host Watcher เพื่อดึงโค้ดล่าสุดจาก GitHub และ Rebuild Container (หน้าเว็บจะรีสตาร์ทชั่วคราวประมาณ 15–60 วินาที)'
+  );
+  if (!ok) return;
+
+  el.btnTriggerUpdate.disabled = true;
+  try {
+    const res = await apiFetch('/api/system/update', { method: 'POST' });
+    showToast(res.message || 'ส่งคำสั่งอัปเดตแล้ว');
+    el.updaterStatusAlert.hidden = false;
+    el.updaterStatusAlert.className = 'alert alert-warning';
+    el.updaterStatusAlert.textContent = res.data?.message || 'กำลังดำเนินการอัปเดต...';
+    startUpdaterStatusPoll();
+  } catch (err) {
+    showToast(`สั่งอัปเดตไม่สำเร็จ: ${err.message}`, 'error');
+    el.btnTriggerUpdate.disabled = false;
+  }
+});
+
 /* ==================== AUTH ==================== */
 function openLoginDialog() {
   if (!el.loginDialog.open) {
@@ -1507,6 +1738,7 @@ async function loadAllInitialData() {
     loadDbConfig(),
     loadMophConfig(),
     loadSchedulerStatus(),
+    checkSystemVersion(true),
     checkDbHealthSilent(),
     loadSubmitHistory(),
     loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)'),

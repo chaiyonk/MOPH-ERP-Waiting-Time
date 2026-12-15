@@ -9,6 +9,7 @@ const dbRoutes = require('./routes/dbRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const mophRoutes = require('./routes/mophRoutes');
 const schedulerRoutes = require('./routes/schedulerRoutes');
+const systemRoutes = require('./routes/systemRoutes');
 const {
   isAuthEnabled,
   requireAuth,
@@ -70,6 +71,7 @@ app.use('/api/db', apiRateLimiter, requireAuth, dbRoutes);
 app.use('/api/dashboard', apiRateLimiter, requireAuth, dashboardRoutes);
 app.use('/api/moph', apiRateLimiter, requireAuth, mophRoutes);
 app.use('/api/scheduler', apiRateLimiter, requireAuth, schedulerRoutes);
+app.use('/api/system', apiRateLimiter, requireAuth, systemRoutes);
 
 // Static Frontend
 const publicDir = path.join(__dirname, '../public');
