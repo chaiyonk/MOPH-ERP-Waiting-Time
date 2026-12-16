@@ -6,6 +6,10 @@ const ANOMALY_EXPR =
   '(time_start IS NULL OR time_end IS NULL OR TIMESTAMPDIFF(SECOND, time_start, time_end) < 0)';
 const VALID_WAIT_MIN_EXPR =
   'CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) >= 0 THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END';
+const OVER_30_EXPR =
+  '(time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) > 1800)';
+const OVER_60_EXPR =
+  '(time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) > 3600)';
 
 function roundOrNull(val) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return null;
@@ -85,7 +89,11 @@ async function getDashboardSummary(dateStr) {
        stage_code,
        HOUR(COALESCE(time_start, d_update)) AS hour_slot,
        COUNT(DISTINCT vn) AS distinct_vn,
-       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min
+       COUNT(DISTINCT CASE WHEN ${OVER_30_EXPR} THEN vn ELSE NULL END) AS over_30_vn,
+       COUNT(DISTINCT CASE WHEN ${OVER_60_EXPR} THEN vn ELSE NULL END) AS over_60_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
+       AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
      WHERE ${DATE_FILTER}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
@@ -102,7 +110,11 @@ async function getDashboardSummary(dateStr) {
        COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ') AS clinic_code,
        HOUR(COALESCE(time_start, d_update)) AS hour_slot,
        COUNT(DISTINCT vn) AS distinct_vn,
-       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min
+       COUNT(DISTINCT CASE WHEN ${OVER_30_EXPR} THEN vn ELSE NULL END) AS over_30_vn,
+       COUNT(DISTINCT CASE WHEN ${OVER_60_EXPR} THEN vn ELSE NULL END) AS over_60_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min,
+       AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
+       AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
      WHERE ${DATE_FILTER}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
@@ -170,14 +182,22 @@ async function getDashboardSummary(dateStr) {
         clinic_code: h.clinic_code,
         hour_slot: Number(h.hour_slot),
         distinct_vn: Number(h.distinct_vn || 0),
-        avg_wait_min: roundOrNull(h.avg_wait_min)
+        over_30_vn: Number(h.over_30_vn || 0),
+        over_60_vn: Number(h.over_60_vn || 0),
+        avg_wait_min: roundOrNull(h.avg_wait_min),
+        over_30_avg_wait: roundOrNull(h.over_30_avg_wait),
+        over_60_avg_wait: roundOrNull(h.over_60_avg_wait)
       })),
       byStage: hourlyRows.map((h) => ({
         clinic_code: h.clinic_code,
         stage_code: h.stage_code,
         hour_slot: Number(h.hour_slot),
         distinct_vn: Number(h.distinct_vn || 0),
-        avg_wait_min: roundOrNull(h.avg_wait_min)
+        over_30_vn: Number(h.over_30_vn || 0),
+        over_60_vn: Number(h.over_60_vn || 0),
+        avg_wait_min: roundOrNull(h.avg_wait_min),
+        over_30_avg_wait: roundOrNull(h.over_30_avg_wait),
+        over_60_avg_wait: roundOrNull(h.over_60_avg_wait)
       }))
     }
   };

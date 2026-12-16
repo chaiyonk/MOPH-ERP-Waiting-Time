@@ -1748,6 +1748,116 @@ td.num {
 }
 
 /* ==================== CLINIC HOURLY HEATMAP ==================== */
+.heatmap-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hm-segmented-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: #e9eff6;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.hm-switch-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hm-switch-btn small {
+  font-size: 0.74rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.hm-switch-btn:hover:not(.is-active) {
+  color: var(--text);
+  background: rgb(255 255 255 / 0.55);
+}
+
+.hm-switch-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: #b5e8e1;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.08);
+}
+
+.hm-switch-btn.hm-switch-bottleneck.is-active {
+  color: #b45309;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.hm-switch-btn:focus-visible,
+.hm-threshold-btn:focus-visible {
+  outline: 3px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.hm-threshold-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hm-threshold-switch[hidden] {
+  display: none;
+}
+
+.hm-threshold-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.hm-threshold-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.hm-threshold-btn:hover:not(.is-active) {
+  color: var(--text);
+  border-color: #f59e0b;
+}
+
+.hm-threshold-btn.is-active {
+  background: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
 .heatmap-kpi-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1840,6 +1950,11 @@ td.num {
 .hm-lvl-2 { background: #5eead4; color: #134e4a; }
 .hm-lvl-3 { background: #fcd34d; color: #78350f; }
 .hm-lvl-4 { background: #f87171; color: #ffffff; }
+
+.is-bottleneck .hm-lvl-1 { background: #fef3c7; color: #92400e; }
+.is-bottleneck .hm-lvl-2 { background: #fdba74; color: #7c2d12; }
+.is-bottleneck .hm-lvl-3 { background: #f97316; color: #ffffff; }
+.is-bottleneck .hm-lvl-4 { background: #dc2626; color: #ffffff; }
 
 .heatmap-table tfoot td {
   background: #edf2f7;
