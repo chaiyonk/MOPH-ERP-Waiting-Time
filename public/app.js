@@ -2055,6 +2055,11 @@ async function init() {
     state.today = health.today;
     state.date = health.today;
     state.authEnabled = Boolean(health.authEnabled);
+    if (health.version) {
+      document.querySelectorAll('.app-version-pill').forEach((node) => {
+        node.textContent = `v${health.version}`;
+      });
+    }
   } catch {
     const now = new Date();
     const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

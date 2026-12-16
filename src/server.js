@@ -22,6 +22,7 @@ const { getTodayBangkok } = require('./utils/validators');
 const { getMophConfig } = require('./services/mophService');
 const { startScheduler, stopScheduler } = require('./services/schedulerService');
 const logger = require('./utils/logger');
+const pkg = require('../package.json');
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
@@ -46,6 +47,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'moph-erp-waiting-time-dashboard',
+    version: pkg.version,
     today: getTodayBangkok(),
     authEnabled: isAuthEnabled(),
     timestamp: new Date().toISOString()
