@@ -1291,6 +1291,65 @@ td.num {
   display: none;
 }
 
+.login-top-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.04);
+}
+
+.login-top-header-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.login-top-title,
+.header-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.version-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid #b5e8e1;
+}
+
+.open-source-tag {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.header-repo-link {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.header-repo-link:hover {
+  text-decoration: underline;
+}
+
+.footer-tech-bar-only {
+  border-bottom: 0;
+  padding: 14px 20px;
+}
+
 .login-main {
   flex: 1;
   display: flex;

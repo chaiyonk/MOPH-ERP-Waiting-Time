@@ -8,8 +8,19 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <!-- Full-Page Login View (Centered Login Card + Tech Stack in Footer) -->
+  <!-- Full-Page Login View (Header + Centered Login Card + Tech Stack in Footer) -->
   <div id="login-view" class="login-page" hidden>
+    <header class="login-top-header">
+      <div class="login-top-header-inner">
+        <span class="login-top-title">
+          <strong>MOPH-ERP Waiting Time Dashboard</strong>
+          <span class="version-pill">v1.0.0</span>
+          <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
+        </span>
+        <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer" class="header-repo-link">GitHub Repository</a>
+      </div>
+    </header>
+
     <main class="login-main">
       <section class="login-card-only" aria-labelledby="login-title">
         <div class="login-brand-head">
@@ -55,7 +66,7 @@
     </main>
 
     <footer class="page-footer login-footer">
-      <div class="footer-tech-bar">
+      <div class="footer-tech-bar footer-tech-bar-only">
         <span class="footer-tech-label">เทคโนโลยีและสถาปัตยกรรมระบบ:</span>
         <div class="footer-tech-chips">
           <span class="footer-chip" title="REST API แยกรายจุดบริการ (SCR–DRUG), CLI Log สด และ Auto-Scheduler">Node.js 20 · Express</span>
@@ -64,12 +75,6 @@
           <span class="footer-chip" title="SVG Charts & Heatmap ทำงาน 100% ภายใน LAN โรงพยาบาลโดยไม่พึ่ง CDN">Offline-Ready UI</span>
           <span class="footer-chip" title="HMAC-SHA256 HttpOnly Session, AES-256-GCM Config, SQL/SSRF Guard & CSP">Security Hardened</span>
         </div>
-      </div>
-      <div class="footer-inner">
-        <span><strong>MOPH-ERP Waiting Time Dashboard</strong> v1.0.0 · Open-Source สำหรับโรงพยาบาล</span>
-        <span class="footer-links">
-          <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-        </span>
       </div>
     </footer>
   </div>
@@ -89,7 +94,11 @@
             </svg>
           </div>
           <div>
-            <h1>MOPH-ERP Waiting Time</h1>
+            <div class="header-title-line">
+              <h1>MOPH-ERP Waiting Time Dashboard</h1>
+              <span class="version-pill">v1.0.0</span>
+              <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
+            </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
           </div>
         </div>
@@ -716,9 +725,14 @@
 
     <footer class="page-footer dashboard-footer">
       <div class="footer-inner">
-        <span><strong>MOPH-ERP Waiting Time Dashboard</strong> v1.0.0 · ระบบจัดการระยะเวลารอคอย Clinic รอบเช้า</span>
+        <span class="footer-tech-chips">
+          <span class="footer-chip">Node.js 20 · Express</span>
+          <span class="footer-chip">MariaDB · mysql2</span>
+          <span class="footer-chip">Docker Compose</span>
+          <span class="footer-chip">Offline-Ready UI</span>
+          <span class="footer-chip">Security Hardened</span>
+        </span>
         <span class="footer-links">
-          <span>Node.js · MariaDB · Docker</span>
           <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
         </span>
       </div>
