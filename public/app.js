@@ -9,6 +9,8 @@ const COLLATIONS_BY_CHARSET = {
 
 const state = {
   date: '',
+  startDate: '',
+  endDate: '',
   today: '',
   authEnabled: false,
   userRole: 'user',
@@ -28,8 +30,10 @@ const state = {
 
 // DOM References
 const el = {
-  globalDate: document.getElementById('global-date'),
   btnToday: document.getElementById('btn-today'),
+  rangeStartDate: document.getElementById('range-start-date'),
+  rangeEndDate: document.getElementById('range-end-date'),
+  rangeDaysBadge: document.getElementById('range-days-badge'),
   schedulerHeaderPill: document.getElementById('scheduler-header-pill'),
   schedulerHeaderText: document.getElementById('scheduler-header-text'),
   dbStatusPill: document.getElementById('db-status-pill'),
@@ -78,10 +82,7 @@ const el = {
   btnConfirmResetPw: document.getElementById('btn-confirm-reset-pw'),
 
   stageSwitchesGrid: document.getElementById('stage-switches-grid'),
-  btnExtractAll: document.getElementById('btn-extract-all'),
   btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
-  rangeStartDate: document.getElementById('range-start-date'),
-  rangeEndDate: document.getElementById('range-end-date'),
   rangeStageSelect: document.getElementById('range-stage-select'),
   btnExtractRange: document.getElementById('btn-extract-range'),
   extractCliLog: document.getElementById('extract-cli-log'),
@@ -182,9 +183,6 @@ const el = {
   btnSaveMophApi: document.getElementById('btn-save-moph-api'),
   btnResetMophApi: document.getElementById('btn-reset-moph-api'),
 
-  btnSubmitMoph: document.getElementById('btn-submit-moph'),
-  mophRangeStartDate: document.getElementById('moph-range-start-date'),
-  mophRangeEndDate: document.getElementById('moph-range-end-date'),
   btnSubmitMophRange: document.getElementById('btn-submit-moph-range'),
   submitTargetUrl: document.getElementById('submit-target-url'),
   submitAnomalyWarning: document.getElementById('submit-anomaly-warning'),
@@ -568,41 +566,6 @@ async function runClearStage(stage) {
   }
 }
 
-el.btnExtractAll.addEventListener('click', async () => {
-  el.btnExtractAll.disabled = true;
-  STAGE_ORDER.forEach((s) => state.busyStages.add(s));
-  renderStageSwitches(state.summary?.stages);
-  const stopPolling = startCliLogPolling(
-    'EXTRACT',
-    el.extractCliLog,
-    'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)'
-  );
-  try {
-    const { data } = await apiFetch('/api/extract/all', {
-      method: 'POST',
-      body: JSON.stringify({ date: state.date })
-    });
-    if (data.failedCount > 0) {
-      showToast(
-        `ดึงข้อมูลเสร็จสิ้นบางส่วน: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (ล้มเหลว ${data.failedCount} จุดบริการ)`,
-        'warning'
-      );
-    } else {
-      showToast(
-        `ดึงข้อมูลครบทั้ง 5 จุดบริการสำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${data.durationMs} ms)`
-      );
-    }
-  } catch (err) {
-    showToast(`ดึงข้อมูลทั้งหมดล้มเหลว: ${err.message}`, 'error');
-  } finally {
-    stopPolling();
-    state.busyStages.clear();
-    el.btnExtractAll.disabled = false;
-    await loadDashboard();
-    await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
-  }
-});
-
 el.btnRefreshDashboard.addEventListener('click', () => loadDashboard());
 
 el.btnExtractRange.addEventListener('click', async () => {
@@ -622,14 +585,14 @@ el.btnExtractRange.addEventListener('click', async () => {
   const stages = selectedStage === 'ALL' ? STAGE_ORDER : [selectedStage];
   const stageLabel = selectedStage === 'ALL' ? 'ทุกจุดบริการ (SCR–DRUG)' : selectedStage;
 
+  const rangeText = startDate === endDate ? `วันที่ ${startDate}` : `วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน)`;
   const ok = await confirmAction(
     `ยืนยันดึงข้อมูลช่วงวันที่ (${dayDiff} วัน)?`,
-    `ระบบจะดึงข้อมูล ${stageLabel} ตั้งแต่วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน) ลงตาราง visit_timestamp`
+    `ระบบจะดึงข้อมูล ${stageLabel} ${rangeText} ลงตาราง visit_timestamp`
   );
   if (!ok) return;
 
   el.btnExtractRange.disabled = true;
-  el.btnExtractAll.disabled = true;
   el.btnExtractRange.textContent = 'กำลังดึงข้อมูล...';
   stages.forEach((s) => state.busyStages.add(s));
   renderStageSwitches(state.summary?.stages);
@@ -652,7 +615,7 @@ el.btnExtractRange.addEventListener('click', async () => {
       );
     } else {
       showToast(
-        `ดึงข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} (${data.totalDays} วัน) สำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${fmtNum(data.durationMs)} ms)`
+        `ดึงข้อมูล ${rangeText} สำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${fmtNum(data.durationMs)} ms)`
       );
     }
   } catch (err) {
@@ -661,8 +624,7 @@ el.btnExtractRange.addEventListener('click', async () => {
     stopPolling();
     state.busyStages.clear();
     el.btnExtractRange.disabled = false;
-    el.btnExtractAll.disabled = false;
-    el.btnExtractRange.textContent = 'ดึงข้อมูลช่วงวันที่';
+    el.btnExtractRange.textContent = 'ดึงช่วงวันที่';
     await loadDashboard();
     await loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)');
   }
@@ -1687,10 +1649,13 @@ el.btnResetMophApi.addEventListener('click', async () => {
 });
 
 function updateSubmitPreview() {
+  const start = state.startDate || state.date;
+  const end = state.endDate || state.date;
+  const dateToken = start === end ? start : `{${start} .. ${end}}`;
   el.submitTargetUrl.textContent = resolveSubmitUrl(
     state.mophBaseUrl,
     state.mophPathTemplate,
-    state.date
+    dateToken
   );
 
   if (!state.summary) {
@@ -1701,7 +1666,7 @@ function updateSubmitPreview() {
 
   const ov = state.summary.overall;
   if (ov.anomaly_count > 0) {
-    el.submitAnomalyWarning.textContent = `คำเตือน: พบรายการเวลาผิดปกติ (NULL หรือติดลบ) จำนวน ${fmtNum(ov.anomaly_count)} รายการ แนะนำให้ตรวจสอบในแท็บ Dashboard ก่อนส่งข้อมูล`;
+    el.submitAnomalyWarning.textContent = `คำเตือน: พบรายการเวลาผิดปกติ (NULL หรือติดลบ) จำนวน ${fmtNum(ov.anomaly_count)} รายการในวันที่ ${state.date} แนะนำให้ตรวจสอบก่อนส่งข้อมูล`;
     el.submitAnomalyWarning.hidden = false;
   } else {
     el.submitAnomalyWarning.hidden = true;
@@ -1709,7 +1674,7 @@ function updateSubmitPreview() {
 
   const totalPill = `
     <div class="stage-pill-item">
-      <span class="badge badge-info">รวมทั้งหมด</span>
+      <span class="badge badge-info">ยอดวันที่ ${escapeHtml(state.date)}</span>
       <strong>${fmtNum(ov.total_rows)} แถว (${fmtNum(ov.distinct_vn)} VN)</strong>
     </div>
   `;
@@ -1727,66 +1692,9 @@ function updateSubmitPreview() {
   el.submitStageSummary.innerHTML = totalPill + stagePills;
 }
 
-el.btnSubmitMoph.addEventListener('click', async () => {
-  const totalRows = state.summary?.overall?.total_rows ?? 0;
-  const targetUrl = resolveSubmitUrl(state.mophBaseUrl, state.mophPathTemplate, state.date);
-  const ok = await confirmAction(
-    `ยืนยันส่งข้อมูลวันที่ ${state.date} เข้า MOPH-ERP?`,
-    `ระบบจะส่งคำขอ POST ไปยัง ${targetUrl} (พบข้อมูลใน visit_timestamp จำนวน ${fmtNum(totalRows)} แถว)`
-  );
-  if (!ok) return;
-
-  el.btnSubmitMoph.disabled = true;
-  el.btnSubmitMoph.textContent = 'กำลังส่งข้อมูล...';
-
-  // Immediately show live CLI log activity and poll while backend request is in flight
-  const stopPolling = startCliLogPolling(
-    'MOPH-SUBMIT',
-    el.submitCliLog,
-    'กำลังเชื่อมต่อและส่งข้อมูลไปยัง MOPH-ERP...'
-  );
-
-  try {
-    const res = await fetch('/api/moph/submit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: state.date })
-    });
-    const payload = await res.json();
-    const d = payload.data;
-
-    if (d) {
-      el.submitLatestResult.hidden = false;
-      el.submitResStatus.textContent = d.httpStatus ? `HTTP ${d.httpStatus}` : 'Connection Error';
-      el.submitResStatus.className = `badge ${d.ok ? 'badge-success' : 'badge-danger'}`;
-      el.submitResDuration.textContent = `${fmtNum(d.durationMs)} ms`;
-      el.submitResBody.textContent =
-        typeof d.responseBody === 'string'
-          ? d.responseBody || '(empty response)'
-          : JSON.stringify(d.responseBody, null, 2);
-
-      if (d.ok) {
-        showToast(`ส่งข้อมูลวันที่ ${state.date} เข้า MOPH-ERP สำเร็จ (HTTP ${d.httpStatus})`);
-      } else {
-        showToast(`ส่งข้อมูลไม่สำเร็จ: ${d.errorMessage || `HTTP ${d.httpStatus}`}`, 'error');
-      }
-      await loadSubmitHistory();
-    } else {
-      showToast(payload.error || 'ส่งข้อมูลไม่สำเร็จ', 'error');
-    }
-  } catch (err) {
-    showToast(`เกิดข้อผิดพลาดขณะส่งข้อมูล: ${err.message}`, 'error');
-  } finally {
-    stopPolling();
-    await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
-    el.btnSubmitMoph.disabled = false;
-    el.btnSubmitMoph.textContent = 'ส่งข้อมูล MOPH-ERP';
-  }
-});
-
 el.btnSubmitMophRange.addEventListener('click', async () => {
-  const startDate = el.mophRangeStartDate.value;
-  const endDate = el.mophRangeEndDate.value;
+  const startDate = el.rangeStartDate.value;
+  const endDate = el.rangeEndDate.value;
   if (!startDate || !endDate) {
     showToast('กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุด', 'warning');
     return;
@@ -1797,15 +1705,15 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
   }
 
   const dayDiff = Math.floor((new Date(endDate) - new Date(startDate)) / 86400000) + 1;
+  const rangeText = startDate === endDate ? `วันที่ ${startDate}` : `วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน)`;
   const ok = await confirmAction(
-    `ยืนยันส่งข้อมูลช่วงวันที่เข้า MOPH-ERP (${dayDiff} วัน)?`,
-    `ระบบจะทยอยส่งคำขอ POST ตั้งแต่วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน) ไปยัง ${state.mophBaseUrl}`
+    `ยืนยันส่งข้อมูลเข้า MOPH-ERP (${dayDiff} วัน)?`,
+    `ระบบจะส่งคำขอ POST ${rangeText} ไปยัง ${state.mophBaseUrl}`
   );
   if (!ok) return;
 
   el.btnSubmitMophRange.disabled = true;
-  el.btnSubmitMoph.disabled = true;
-  el.btnSubmitMophRange.textContent = 'กำลังส่งช่วงวันที่...';
+  el.btnSubmitMophRange.textContent = 'กำลังส่งข้อมูล...';
 
   const stopPolling = startCliLogPolling(
     'MOPH-SUBMIT',
@@ -1850,7 +1758,7 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
       );
 
       if (d.failedCount === 0) {
-        showToast(`ส่งข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} สำเร็จครบทั้ง ${d.totalDays} วัน`);
+        showToast(`ส่งข้อมูล ${rangeText} เข้า MOPH-ERP สำเร็จ`);
       } else {
         showToast(
           `ส่งข้อมูลช่วงวันที่เสร็จสิ้นบางส่วน: สำเร็จ ${d.successCount} วัน, พลาด ${d.failedCount} วัน`,
@@ -1867,7 +1775,6 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
     stopPolling();
     await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
     el.btnSubmitMophRange.disabled = false;
-    el.btnSubmitMoph.disabled = false;
     el.btnSubmitMophRange.textContent = 'ส่งข้อมูลช่วงวันที่';
   }
 });
@@ -1952,22 +1859,47 @@ el.btnRefreshSubmitLogs.addEventListener('click', () => {
   loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
 });
 
-/* ==================== GLOBAL DATE & INIT ==================== */
-el.globalDate.addEventListener('change', () => {
-  if (!el.globalDate.value) return;
-  state.date = el.globalDate.value;
+/* ==================== GLOBAL DATE RANGE & INIT ==================== */
+function syncSharedDateRange(changedField = null) {
+  let start = el.rangeStartDate.value;
+  let end = el.rangeEndDate.value;
+  if (!start && end) start = end;
+  if (!end && start) end = start;
+  if (!start || !end) return;
+
+  if (start > end) {
+    if (changedField === 'start') {
+      end = start;
+      el.rangeEndDate.value = end;
+    } else {
+      start = end;
+      el.rangeStartDate.value = start;
+    }
+  }
+
+  state.startDate = start;
+  state.endDate = end;
+  state.date = end;
+
+  const dayDiff = Math.floor((new Date(end) - new Date(start)) / 86400000) + 1;
+  if (el.rangeDaysBadge) {
+    el.rangeDaysBadge.textContent = `${dayDiff} วัน`;
+    el.rangeDaysBadge.className = `badge ${dayDiff > 1 ? 'badge-warning' : 'badge-info'}`;
+  }
+
   state.rawPage = 1;
   updateSubmitPreview();
   loadDashboard();
-});
+}
+
+el.rangeStartDate.addEventListener('change', () => syncSharedDateRange('start'));
+el.rangeEndDate.addEventListener('change', () => syncSharedDateRange('end'));
 
 el.btnToday.addEventListener('click', () => {
   if (!state.today) return;
-  state.date = state.today;
-  el.globalDate.value = state.today;
-  state.rawPage = 1;
-  updateSubmitPreview();
-  loadDashboard();
+  el.rangeStartDate.value = state.today;
+  el.rangeEndDate.value = state.today;
+  syncSharedDateRange('start');
 });
 
 /* ==================== SYSTEM UPDATER ==================== */
@@ -2350,11 +2282,11 @@ async function init() {
     state.date = localDate;
   }
 
-  el.globalDate.value = state.date;
+  state.startDate = state.date;
+  state.endDate = state.date;
   el.rangeStartDate.value = state.date;
   el.rangeEndDate.value = state.date;
-  if (el.mophRangeStartDate) el.mophRangeStartDate.value = state.date;
-  if (el.mophRangeEndDate) el.mophRangeEndDate.value = state.date;
+  if (el.rangeDaysBadge) el.rangeDaysBadge.textContent = '1 วัน';
 
   try {
     const authStatus = await fetch('/api/auth/status').then((r) => r.json());

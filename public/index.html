@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.3.1</span>
+          <span class="version-pill app-version-pill">v1.4.0</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
         </span>
         <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer" class="header-repo-link">GitHub Repository</a>
@@ -250,7 +250,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.3.1</span>
+              <span class="version-pill app-version-pill">v1.4.0</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -282,10 +282,18 @@
 
       <div class="header-bottom-row">
         <div class="date-control-group">
-          <label for="global-date" class="control-label">วันที่ข้อมูล (YYYY-MM-DD)</label>
+          <label for="range-start-date" class="control-label">ช่วงวันที่ข้อมูล (Date Range — ใช้ร่วมกันทั้งการดึงและส่งข้อมูล สูงสุด 62 วัน/ครั้ง)</label>
           <div class="date-input-row">
-            <input type="date" id="global-date" class="date-input" aria-label="เลือกวันที่ดึงและส่งข้อมูล">
+            <label class="range-field">
+              <span>ตั้งแต่</span>
+              <input type="date" id="range-start-date" class="date-input" aria-label="วันที่เริ่มต้น">
+            </label>
+            <label class="range-field">
+              <span>ถึง</span>
+              <input type="date" id="range-end-date" class="date-input" aria-label="วันที่สิ้นสุด">
+            </label>
             <button type="button" id="btn-today" class="btn btn-ghost btn-sm">วันนี้</button>
+            <span id="range-days-badge" class="badge badge-info">1 วัน</span>
           </div>
         </div>
         <div class="header-status-pills">
@@ -335,11 +343,19 @@
               <div class="card-header">
                 <div>
                   <h2>จุดบริการดึงข้อมูลลงตาราง <code>visit_timestamp</code></h2>
-                  <p class="card-desc">เปิด Switch หรือกด Run All เพื่อเพิ่มข้อมูลใหม่และอัปเดตข้อมูลเดิมตาม <code>vn, stage_code, d_update</code> (ปิด Switch เพื่อล้างข้อมูลจุดบริการนั้น)</p>
+                  <p class="card-desc">เปิด Switch รายจุดบริการ หรือกดปุ่ม <strong>ดึงช่วงวันที่</strong> เพื่อเพิ่มข้อมูลใหม่และอัปเดตข้อมูลเดิมตาม <code>vn, stage_code, d_update</code></p>
                 </div>
                 <div class="action-group">
-                  <button type="button" id="btn-extract-all" class="btn btn-primary">
-                    <span>ดึงทั้งหมด (Run All)</span>
+                  <select id="range-stage-select" class="select-input" aria-label="เลือกจุดบริการสำหรับดึงช่วงวันที่">
+                    <option value="ALL">ทุกจุดบริการ (SCR–DRUG)</option>
+                    <option value="SCR">เฉพาะ SCR - พยาบาลซักประวัติ</option>
+                    <option value="PE">เฉพาะ PE - พบแพทย์</option>
+                    <option value="LAB">เฉพาะ LAB - ห้องปฏิบัติการ</option>
+                    <option value="XRAY">เฉพาะ XRAY - รังสี</option>
+                    <option value="DRUG">เฉพาะ DRUG - รับยา</option>
+                  </select>
+                  <button type="button" id="btn-extract-range" class="btn btn-primary">
+                    <span>ดึงช่วงวันที่</span>
                   </button>
                   <button type="button" id="btn-refresh-dashboard" class="btn btn-secondary">
                     <span>รีเฟรชข้อมูล</span>
@@ -351,50 +367,24 @@
                 <!-- Rendered by JS -->
               </div>
 
-              <div class="range-extract-bar">
-                <div class="range-extract-title">
-                  <strong>ดึงข้อมูลช่วงวันที่ (Date Range)</strong>
-                  <span class="muted-text">ดึงย้อนหลังหลายวันพร้อมกัน (สูงสุด 62 วัน/ครั้ง)</span>
-                </div>
-                <div class="range-extract-controls">
-                  <label class="range-field">
-                    <span>ตั้งแต่</span>
-                    <input type="date" id="range-start-date" class="date-input" aria-label="วันที่เริ่มต้น">
-                  </label>
-                  <label class="range-field">
-                    <span>ถึง</span>
-                    <input type="date" id="range-end-date" class="date-input" aria-label="วันที่สิ้นสุด">
-                  </label>
-                  <select id="range-stage-select" class="select-input" aria-label="เลือกจุดบริการสำหรับดึงช่วงวันที่">
-                    <option value="ALL">ทุกจุดบริการ (SCR–DRUG)</option>
-                    <option value="SCR">เฉพาะ SCR - พยาบาลซักประวัติ</option>
-                    <option value="PE">เฉพาะ PE - พบแพทย์</option>
-                    <option value="LAB">เฉพาะ LAB - ห้องปฏิบัติการ</option>
-                    <option value="XRAY">เฉพาะ XRAY - รังสี</option>
-                    <option value="DRUG">เฉพาะ DRUG - รับยา</option>
-                  </select>
-                  <button type="button" id="btn-extract-range" class="btn btn-primary">ดึงข้อมูลช่วงวันที่</button>
-                </div>
-              </div>
-
               <div class="cli-log-panel">
                 <div class="cli-log-header">
-                  <span class="cli-log-title">CLI Log — ดึงข้อมูล (Extract / Run All)</span>
+                  <span class="cli-log-title">CLI Log — ดึงข้อมูล (Extract)</span>
                   <button type="button" id="btn-refresh-extract-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
                 </div>
                 <pre id="extract-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)</pre>
               </div>
             </div>
 
-            <!-- Send MOPH-ERP Card (Moved here for convenient Extract -> Submit workflow) -->
+            <!-- Send MOPH-ERP Card (Uses the same shared Date Range) -->
             <div class="card">
               <div class="card-header">
                 <div>
                   <h2>ส่งข้อมูลระยะเวลารอคอยเข้า MOPH-ERP (Auto-Submit Runner)</h2>
-                  <p class="card-desc">ตรวจสอบยอดข้อมูลในตาราง <code>visit_timestamp</code> ของวันที่เลือก และเรียกส่งผ่าน Backend ไปยัง Service MOPH-ERP</p>
+                  <p class="card-desc">ใช้ช่วงวันที่เดียวกันด้านบน ทยอยส่งทีละวันไปยัง Service MOPH-ERP ต่อเนื่อง (สูงสุด 62 วัน/ครั้ง)</p>
                 </div>
-                <button type="button" id="btn-submit-moph" class="btn btn-primary btn-lg">
-                  ส่งข้อมูล MOPH-ERP
+                <button type="button" id="btn-submit-moph-range" class="btn btn-primary btn-lg">
+                  ส่งข้อมูลช่วงวันที่
                 </button>
               </div>
 
@@ -405,24 +395,6 @@
                 </div>
                 <div id="submit-anomaly-warning" class="alert alert-warning" hidden></div>
                 <div id="submit-stage-summary" class="submit-stage-pills"></div>
-              </div>
-
-              <div class="range-extract-bar">
-                <div class="range-extract-title">
-                  <strong>ส่งข้อมูลช่วงวันที่ (Date Range Submit)</strong>
-                  <span class="muted-text">ทยอยส่งทีละวันไปยัง MOPH-ERP ต่อเนื่อง (สูงสุด 62 วัน/ครั้ง)</span>
-                </div>
-                <div class="range-extract-controls">
-                  <label class="range-field">
-                    <span>ตั้งแต่</span>
-                    <input type="date" id="moph-range-start-date" class="date-input" aria-label="วันที่เริ่มต้นส่ง MOPH-ERP">
-                  </label>
-                  <label class="range-field">
-                    <span>ถึง</span>
-                    <input type="date" id="moph-range-end-date" class="date-input" aria-label="วันที่สิ้นสุดส่ง MOPH-ERP">
-                  </label>
-                  <button type="button" id="btn-submit-moph-range" class="btn btn-primary">ส่งข้อมูลช่วงวันที่</button>
-                </div>
               </div>
 
               <div id="submit-latest-result" class="response-card" hidden>
