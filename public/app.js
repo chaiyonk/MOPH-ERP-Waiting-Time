@@ -164,6 +164,9 @@ const el = {
   btnResetMophApi: document.getElementById('btn-reset-moph-api'),
 
   btnSubmitMoph: document.getElementById('btn-submit-moph'),
+  mophRangeStartDate: document.getElementById('moph-range-start-date'),
+  mophRangeEndDate: document.getElementById('moph-range-end-date'),
+  btnSubmitMophRange: document.getElementById('btn-submit-moph-range'),
   submitTargetUrl: document.getElementById('submit-target-url'),
   submitAnomalyWarning: document.getElementById('submit-anomaly-warning'),
   submitStageSummary: document.getElementById('submit-stage-summary'),
@@ -1747,6 +1750,94 @@ el.btnSubmitMoph.addEventListener('click', async () => {
   }
 });
 
+el.btnSubmitMophRange.addEventListener('click', async () => {
+  const startDate = el.mophRangeStartDate.value;
+  const endDate = el.mophRangeEndDate.value;
+  if (!startDate || !endDate) {
+    showToast('กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุด', 'warning');
+    return;
+  }
+  if (startDate > endDate) {
+    showToast('วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด', 'error');
+    return;
+  }
+
+  const dayDiff = Math.floor((new Date(endDate) - new Date(startDate)) / 86400000) + 1;
+  const ok = await confirmAction(
+    `ยืนยันส่งข้อมูลช่วงวันที่เข้า MOPH-ERP (${dayDiff} วัน)?`,
+    `ระบบจะทยอยส่งคำขอ POST ตั้งแต่วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน) ไปยัง ${state.mophBaseUrl}`
+  );
+  if (!ok) return;
+
+  el.btnSubmitMophRange.disabled = true;
+  el.btnSubmitMoph.disabled = true;
+  el.btnSubmitMophRange.textContent = 'กำลังส่งช่วงวันที่...';
+
+  const stopPolling = startCliLogPolling(
+    'MOPH-SUBMIT',
+    el.submitCliLog,
+    'กำลังส่งข้อมูลช่วงวันที่ไปยัง MOPH-ERP...'
+  );
+
+  try {
+    const res = await fetch('/api/moph/submit-range', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startDate, endDate })
+    });
+    const payload = await res.json();
+    const d = payload.data;
+
+    if (d) {
+      el.submitLatestResult.hidden = false;
+      el.submitResStatus.textContent =
+        d.failedCount === 0
+          ? `สำเร็จ ${d.successCount}/${d.totalDays} วัน`
+          : `สำเร็จ ${d.successCount} / พลาด ${d.failedCount} วัน`;
+      el.submitResStatus.className = `badge ${d.failedCount === 0 ? 'badge-success' : 'badge-warning'}`;
+      el.submitResDuration.textContent = `${fmtNum(d.durationMs)} ms`;
+      el.submitResBody.textContent = JSON.stringify(
+        {
+          startDate: d.startDate,
+          endDate: d.endDate,
+          totalDays: d.totalDays,
+          successCount: d.successCount,
+          failedCount: d.failedCount,
+          days: (d.results || []).map((r) => ({
+            date: r.date,
+            httpStatus: r.httpStatus,
+            ok: r.ok,
+            durationMs: r.durationMs,
+            error: r.errorMessage || undefined
+          }))
+        },
+        null,
+        2
+      );
+
+      if (d.failedCount === 0) {
+        showToast(`ส่งข้อมูลช่วงวันที่ ${startDate} ถึง ${endDate} สำเร็จครบทั้ง ${d.totalDays} วัน`);
+      } else {
+        showToast(
+          `ส่งข้อมูลช่วงวันที่เสร็จสิ้นบางส่วน: สำเร็จ ${d.successCount} วัน, พลาด ${d.failedCount} วัน`,
+          'warning'
+        );
+      }
+      await loadSubmitHistory();
+    } else {
+      showToast(payload.error || 'ส่งข้อมูลช่วงวันที่ไม่สำเร็จ', 'error');
+    }
+  } catch (err) {
+    showToast(`เกิดข้อผิดพลาดขณะส่งข้อมูลช่วงวันที่: ${err.message}`, 'error');
+  } finally {
+    stopPolling();
+    await loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
+    el.btnSubmitMophRange.disabled = false;
+    el.btnSubmitMoph.disabled = false;
+    el.btnSubmitMophRange.textContent = 'ส่งข้อมูลช่วงวันที่';
+  }
+});
+
 async function loadSubmitHistory() {
   try {
     const { data } = await apiFetch('/api/moph/history');
@@ -2070,6 +2161,8 @@ async function init() {
   el.globalDate.value = state.date;
   el.rangeStartDate.value = state.date;
   el.rangeEndDate.value = state.date;
+  if (el.mophRangeStartDate) el.mophRangeStartDate.value = state.date;
+  if (el.mophRangeEndDate) el.mophRangeEndDate.value = state.date;
 
   try {
     const authStatus = await fetch('/api/auth/status').then((r) => r.json());

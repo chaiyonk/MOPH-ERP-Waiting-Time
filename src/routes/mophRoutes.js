@@ -4,9 +4,10 @@ const {
   updateMophConfig,
   restoreDefaultMophConfig,
   submitToMophErp,
+  submitDateRangeToMophErp,
   getHistory
 } = require('../services/mophService');
-const { isValidDate, getTodayBangkok } = require('../utils/validators');
+const { isValidDate, getTodayBangkok, expandDateRange } = require('../utils/validators');
 
 const router = express.Router();
 
@@ -55,6 +56,24 @@ router.post('/submit', async (req, res) => {
     return res.status(500).json({
       ok: false,
       error: err.message || 'ไม่สามารถส่งข้อมูลไปยัง MOPH-ERP ได้'
+    });
+  }
+});
+
+router.post('/submit-range', async (req, res) => {
+  const { startDate, endDate } = req.body || {};
+  const check = expandDateRange(startDate, endDate);
+  if (!check.valid) {
+    return res.status(400).json({ ok: false, error: check.error });
+  }
+
+  try {
+    const result = await submitDateRangeToMophErp(startDate, endDate);
+    return res.json({ ok: result.failedCount === 0, data: result });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถส่งข้อมูลช่วงวันที่ไปยัง MOPH-ERP ได้'
     });
   }
 });

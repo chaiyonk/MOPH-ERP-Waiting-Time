@@ -7,6 +7,7 @@ const {
   resetMophConfig
 } = require('../config/store');
 const { getDashboardSummary } = require('./dashboardService');
+const { expandDateRange } = require('../utils/validators');
 const logger = require('../utils/logger');
 
 function isBlockedMetadataHost(hostname) {
@@ -202,6 +203,66 @@ async function submitToMophErp(dateStr) {
   return entry;
 }
 
+async function submitDateRangeToMophErp(startDate, endDate) {
+  const expanded = expandDateRange(startDate, endDate);
+  if (!expanded.valid) {
+    const err = new Error(expanded.error);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const started = Date.now();
+  let successCount = 0;
+  let failedCount = 0;
+  const results = [];
+
+  logger.info('MOPH-SUBMIT-RANGE', 'START', {
+    startDate,
+    endDate,
+    days: expanded.dates.length
+  });
+
+  for (let i = 0; i < expanded.dates.length; i++) {
+    const dateStr = expanded.dates[i];
+    const entry = await submitToMophErp(dateStr);
+    if (entry.ok) {
+      successCount += 1;
+    } else {
+      failedCount += 1;
+    }
+    results.push(entry);
+
+    logger.info('MOPH-SUBMIT-RANGE', 'DAY_DONE', {
+      progress: `${i + 1}/${expanded.dates.length}`,
+      date: dateStr,
+      status: entry.httpStatus,
+      ok: entry.ok,
+      durationMs: entry.durationMs
+    });
+  }
+
+  const durationMs = Date.now() - started;
+  const doneLog = failedCount > 0 ? logger.warn : logger.info;
+  doneLog('MOPH-SUBMIT-RANGE', 'DONE', {
+    startDate,
+    endDate,
+    days: expanded.dates.length,
+    successCount,
+    failedCount,
+    durationMs
+  });
+
+  return {
+    startDate,
+    endDate,
+    totalDays: expanded.dates.length,
+    successCount,
+    failedCount,
+    durationMs,
+    results
+  };
+}
+
 function getHistory() {
   const cfg = loadMophConfig();
   return {
@@ -218,5 +279,6 @@ module.exports = {
   restoreDefaultMophConfig,
   buildTargetUrl,
   submitToMophErp,
+  submitDateRangeToMophErp,
   getHistory
 };
