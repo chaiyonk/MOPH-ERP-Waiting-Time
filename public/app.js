@@ -778,6 +778,8 @@ function renderClinicChart(clinics) {
     const pathD = describeDonutArc(100, 100, 88, 52, startAngle, endAngle);
     const avgLabel = c.avg_wait_min !== null ? `${fmtNum(c.avg_wait_min, 1)} นาที` : '-';
 
+    const clinicLabel = c.clinic_label || c.clinic_code;
+
     return `
       <path
         d="${pathD}"
@@ -788,7 +790,7 @@ function renderClinicChart(clinics) {
         class="donut-slice"
         data-clinic="${escapeHtml(c.clinic_code)}"
       >
-        <title>คลินิก ${escapeHtml(c.clinic_code)}: ${fmtNum(vn)} VN (${pct.toFixed(1)}%) | เฉลี่ย ${avgLabel}</title>
+        <title>คลินิก ${escapeHtml(clinicLabel)}: ${fmtNum(vn)} VN (${pct.toFixed(1)}%) | เฉลี่ย ${avgLabel}</title>
       </path>
     `;
   }).join('');
@@ -799,12 +801,13 @@ function renderClinicChart(clinics) {
     const color = DONUT_COLORS[idx % DONUT_COLORS.length];
     const avgText = c.avg_wait_min !== null ? `${fmtNum(c.avg_wait_min, 1)} น.` : '-';
     const warnMark = c.anomaly_count > 0 ? ' ⚠' : '';
+    const clinicLabel = c.clinic_label || c.clinic_code;
 
     return `
-      <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(c.clinic_code)}">
+      <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(clinicLabel)}">
         <span class="donut-swatch" style="background:${color}"></span>
         <span class="donut-legend-meta">
-          <span class="donut-legend-code">${escapeHtml(c.clinic_code)}${warnMark}</span>
+          <span class="donut-legend-code">${escapeHtml(clinicLabel)}${warnMark}</span>
           <span class="donut-legend-val">${fmtNum(vn)} VN (${pct}%) · ${avgText}</span>
         </span>
       </button>
@@ -945,6 +948,7 @@ function renderClinicHeatmap() {
 
   for (const row of rawList) {
     const clinic = row.clinic_code;
+    const clinicLabel = row.clinic_label || row.clinic_code;
     const hr = Number(row.hour_slot);
     const totalVn = Number(row.distinct_vn) || 0;
     const metricVn = isBottleneck
@@ -957,6 +961,7 @@ function renderClinicHeatmap() {
     if (!clinicMap.has(clinic)) {
       clinicMap.set(clinic, {
         clinic_code: clinic,
+        clinic_label: clinicLabel,
         hours: new Map(),
         totalVal: 0,
         totalAllVn: 0,
@@ -979,7 +984,7 @@ function renderClinicHeatmap() {
 
     if (metricVn > maxCellVal) {
       maxCellVal = metricVn;
-      peakCell = { clinic, hr, vn: metricVn, totalVn };
+      peakCell = { clinic, clinicLabel, hr, vn: metricVn, totalVn };
     }
   }
 
@@ -1013,11 +1018,11 @@ function renderClinicHeatmap() {
       : '-';
   el.hmPeakClinic.textContent = topClinic
     ? isBottleneck
-      ? `คลินิก ${topClinic.clinic_code} (${fmtNum(topClinic.totalVal)} / ${fmtNum(topClinic.totalAllVn)} VN)`
-      : `คลินิก ${topClinic.clinic_code} (${fmtNum(topClinic.totalVal)} VN)`
+      ? `${topClinic.clinic_label} (${fmtNum(topClinic.totalVal)} / ${fmtNum(topClinic.totalAllVn)} VN)`
+      : `${topClinic.clinic_label} (${fmtNum(topClinic.totalVal)} VN)`
     : '-';
   el.hmPeakCell.textContent = peakCell
-    ? `คลินิก ${peakCell.clinic} ช่วง ${String(peakCell.hr).padStart(2, '0')}:00 น. (${fmtNum(peakCell.vn)} VN)`
+    ? `${peakCell.clinicLabel} ช่วง ${String(peakCell.hr).padStart(2, '0')}:00 น. (${fmtNum(peakCell.vn)} VN)`
     : '-';
 
   // Render rows
@@ -1034,8 +1039,8 @@ function renderClinicHeatmap() {
       const avgText = cell?.avg !== null && cell?.avg !== undefined ? `${fmtNum(cell.avg, 1)} นาที` : '-';
       const pctText = isBottleneck && cellTotalVn > 0 ? ` (${fmtNum((vn / cellTotalVn) * 100, 1)}%)` : '';
       const title = isBottleneck
-        ? `คลินิก ${c.clinic_code} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | รอเกิน ${thLabel}: ${fmtNum(vn)} / ${fmtNum(cellTotalVn)} VN${pctText} | เฉลี่ยเคสเกินเกณฑ์ ${avgText}`
-        : `คลินิก ${c.clinic_code} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | ${fmtNum(vn)} VN | รอคอยเฉลี่ย ${avgText}`;
+        ? `${c.clinic_label} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | รอเกิน ${thLabel}: ${fmtNum(vn)} / ${fmtNum(cellTotalVn)} VN${pctText} | เฉลี่ยเคสเกินเกณฑ์ ${avgText}`
+        : `${c.clinic_label} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | ${fmtNum(vn)} VN | รอคอยเฉลี่ย ${avgText}`;
 
       return `
         <td
@@ -1049,7 +1054,7 @@ function renderClinicHeatmap() {
 
     return `
       <tr>
-        <td class="hm-clinic-cell" data-label="Clinic Code">${escapeHtml(c.clinic_code)}</td>
+        <td class="hm-clinic-cell" data-label="Clinic" title="${escapeHtml(c.clinic_label)}">${escapeHtml(c.clinic_label)}</td>
         ${cellsHtml}
         <td class="num" data-label="${escapeHtml(totalColLabel)}"><strong>${fmtNum(c.totalVal)}</strong></td>
         <td class="num" data-label="${escapeHtml(avgColLabel)}">${avgWait !== null ? fmtNum(avgWait, 1) : '-'}</td>
@@ -1140,7 +1145,7 @@ async function loadDashboard() {
     el.filterClinic.innerHTML =
       '<option value="">ทุกคลินิก</option>' +
       data.clinics
-        .map((c) => `<option value="${escapeHtml(c.clinic_code)}">${escapeHtml(c.clinic_code)} (${fmtNum(c.distinct_vn)} VN)</option>`)
+        .map((c) => `<option value="${escapeHtml(c.clinic_code)}">${escapeHtml(c.clinic_label || c.clinic_code)} (${fmtNum(c.distinct_vn)} VN)</option>`)
         .join('');
     el.filterClinic.value = prevClinic;
 

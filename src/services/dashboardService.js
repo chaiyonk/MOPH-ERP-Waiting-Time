@@ -125,6 +125,27 @@ async function getDashboardSummary(dateStr) {
     [dateStr]
   );
 
+  const clinicNameMap = new Map();
+  try {
+    const [clnRows] = await pool.query('SELECT cln, namecln FROM cln');
+    for (const row of clnRows) {
+      const code = String(row.cln ?? '').trim();
+      const name = String(row.namecln ?? '').trim();
+      if (code && name) {
+        clinicNameMap.set(code, name);
+      }
+    }
+  } catch {
+    // Gracefully fall back to clinic_code if `cln` table is unavailable
+  }
+
+  const getClinicName = (code) => clinicNameMap.get(String(code ?? '').trim()) || null;
+  const formatClinicLabel = (code) => {
+    const cleanCode = String(code ?? '').trim();
+    const name = getClinicName(cleanCode);
+    return name ? `${cleanCode}:${name}` : cleanCode;
+  };
+
   const stageMap = new Map(stageRows.map((r) => [String(r.stage_code || '').toUpperCase(), r]));
   const stages = STAGE_ORDER.map((code) => {
     const row = stageMap.get(code);
@@ -160,6 +181,8 @@ async function getDashboardSummary(dateStr) {
     stages,
     clinics: clinicRows.map((c) => ({
       clinic_code: c.clinic_code,
+      clinic_name: getClinicName(c.clinic_code),
+      clinic_label: formatClinicLabel(c.clinic_code),
       total_rows: Number(c.total_rows || 0),
       distinct_vn: Number(c.distinct_vn || 0),
       avg_wait_min: roundOrNull(c.avg_wait_min),
@@ -169,6 +192,8 @@ async function getDashboardSummary(dateStr) {
     })),
     clinicStages: clinicStageRows.map((cs) => ({
       clinic_code: cs.clinic_code,
+      clinic_name: getClinicName(cs.clinic_code),
+      clinic_label: formatClinicLabel(cs.clinic_code),
       stage_code: cs.stage_code,
       total_rows: Number(cs.total_rows || 0),
       distinct_vn: Number(cs.distinct_vn || 0),
@@ -180,6 +205,8 @@ async function getDashboardSummary(dateStr) {
     hourlyHeatmap: {
       all: hourlyAllStagesRows.map((h) => ({
         clinic_code: h.clinic_code,
+        clinic_name: getClinicName(h.clinic_code),
+        clinic_label: formatClinicLabel(h.clinic_code),
         hour_slot: Number(h.hour_slot),
         distinct_vn: Number(h.distinct_vn || 0),
         over_30_vn: Number(h.over_30_vn || 0),
@@ -190,6 +217,8 @@ async function getDashboardSummary(dateStr) {
       })),
       byStage: hourlyRows.map((h) => ({
         clinic_code: h.clinic_code,
+        clinic_name: getClinicName(h.clinic_code),
+        clinic_label: formatClinicLabel(h.clinic_code),
         stage_code: h.stage_code,
         hour_slot: Number(h.hour_slot),
         distinct_vn: Number(h.distinct_vn || 0),

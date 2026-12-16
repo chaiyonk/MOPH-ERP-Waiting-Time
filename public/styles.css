@@ -1914,7 +1914,7 @@ td.num {
   left: 0;
   z-index: 3;
   background: var(--surface-alt);
-  min-width: 110px;
+  min-width: 190px;
 }
 
 .heatmap-table tbody td.hm-clinic-cell {
@@ -1924,6 +1924,9 @@ td.num {
   background: var(--surface);
   font-weight: 700;
   border-right: 1px solid var(--border);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .heatmap-table .hm-hour-col {
