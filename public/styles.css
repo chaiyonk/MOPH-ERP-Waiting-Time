@@ -1278,9 +1278,9 @@ td.num {
   margin-top: 16px;
 }
 
-/* ==================== FULL-PAGE LOGIN CARD & TECH FOOTER ==================== */
+/* ==================== FULL-PAGE LOGIN SPLIT LAYOUT & TECH FOOTER ==================== */
 .login-page {
-  min-height: 100vh;
+  min-block-size: 100dvh;
   display: flex;
   flex-direction: column;
   background: radial-gradient(circle at 18% 20%, #d8f3ee 0%, var(--bg) 48%, #e4ecf7 100%);
@@ -1352,15 +1352,199 @@ td.num {
 
 .login-main {
   flex: 1;
-  display: flex;
+  display: grid;
+  place-items: center;
+  padding-block: clamp(16px, 2.4dvh, 32px);
+  padding-inline: clamp(16px, 3vw, 32px);
+}
+
+.login-split-shell {
+  inline-size: 100%;
+  max-inline-size: 1120px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 430px);
   align-items: center;
-  justify-content: center;
-  padding: 28px 18px;
+  gap: clamp(24px, 4vw, 56px);
+}
+
+.login-visual-panel {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-visual-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.login-visual-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.85);
+  border: 1px solid #b5e8e1;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgb(13 122 111 / 0.08);
+}
+
+.eyebrow-pulse-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgb(13 122 111 / 0.45);
+  animation: wtPulseDot 2.2s ease-out infinite;
+}
+
+.login-visual-heading {
+  margin: 0;
+  font-size: clamp(1.38rem, 1.05rem + 1.35vw, 2.05rem);
+  line-height: 1.25;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.login-visual-desc {
+  margin: 0;
+  max-inline-size: 56ch;
+  font-size: 0.94rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.login-graphic-frame {
+  inline-size: 100%;
+  border-radius: 18px;
+  filter: drop-shadow(0 16px 32px rgb(15 23 42 / 0.08));
+}
+
+.waiting-time-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 560 / 310;
+  font-family: var(--font-sans);
+}
+
+.wt-svg-section-title {
+  fill: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.wt-svg-pill-text {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.wt-svg-peak-badge {
+  fill: var(--warning);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.wt-svg-axis-label {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.wt-svg-time-pill {
+  fill: var(--accent);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.wt-svg-time-warn {
+  fill: var(--warning);
+}
+
+.wt-svg-time-info {
+  fill: var(--info);
+}
+
+.wt-svg-time-ok {
+  fill: var(--success);
+}
+
+.wt-svg-stage-code {
+  fill: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.wt-svg-stage-name {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.wt-flow-line {
+  animation: wtFlowDash 18s linear infinite;
+}
+
+.wt-clock-hand {
+  transform-origin: 104px 82px;
+  animation: wtClockTick 12s linear infinite;
+}
+
+@keyframes wtPulseDot {
+  0% { box-shadow: 0 0 0 0 rgb(13 122 111 / 0.45); }
+  70% { box-shadow: 0 0 0 8px rgb(13 122 111 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(13 122 111 / 0); }
+}
+
+@keyframes wtFlowDash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -160; }
+}
+
+@keyframes wtClockTick {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.login-visual-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.visual-highlight-item {
+  background: rgb(255 255 255 / 0.78);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.visual-highlight-item strong {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.visual-highlight-item span {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .login-card-only {
-  width: 100%;
-  max-width: 440px;
+  inline-size: 100%;
+  max-inline-size: 430px;
+  justify-self: end;
   background: var(--surface);
   border-radius: 16px;
   border: 1px solid var(--border);
@@ -1369,6 +1553,31 @@ td.num {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+@media (max-width: 920px) {
+  .login-split-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-inline-size: 540px;
+    gap: 24px;
+  }
+
+  .login-card-only {
+    justify-self: center;
+    max-inline-size: 100%;
+  }
+
+  .login-visual-highlights {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eyebrow-pulse-dot,
+  .wt-flow-line,
+  .wt-clock-hand {
+    animation: none;
+  }
 }
 
 .login-brand-head {
