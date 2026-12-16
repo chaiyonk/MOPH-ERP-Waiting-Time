@@ -79,6 +79,40 @@ async function getDashboardSummary(dateStr) {
     [dateStr]
   );
 
+  const [hourlyRows] = await pool.query(
+    `SELECT
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ') AS clinic_code,
+       stage_code,
+       HOUR(COALESCE(time_start, d_update)) AS hour_slot,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}
+       AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
+     GROUP BY
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
+       stage_code,
+       HOUR(COALESCE(time_start, d_update))
+     ORDER BY clinic_code ASC, hour_slot ASC`,
+    [dateStr]
+  );
+
+  const [hourlyAllStagesRows] = await pool.query(
+    `SELECT
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ') AS clinic_code,
+       HOUR(COALESCE(time_start, d_update)) AS hour_slot,
+       COUNT(DISTINCT vn) AS distinct_vn,
+       AVG(${VALID_WAIT_MIN_EXPR}) AS avg_wait_min
+     FROM visit_timestamp
+     WHERE ${DATE_FILTER}
+       AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
+     GROUP BY
+       COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
+       HOUR(COALESCE(time_start, d_update))
+     ORDER BY clinic_code ASC, hour_slot ASC`,
+    [dateStr]
+  );
+
   const stageMap = new Map(stageRows.map((r) => [String(r.stage_code || '').toUpperCase(), r]));
   const stages = STAGE_ORDER.map((code) => {
     const row = stageMap.get(code);
@@ -130,7 +164,22 @@ async function getDashboardSummary(dateStr) {
       min_wait_min: roundOrNull(cs.min_wait_min),
       max_wait_min: roundOrNull(cs.max_wait_min),
       anomaly_count: Number(cs.anomaly_count || 0)
-    }))
+    })),
+    hourlyHeatmap: {
+      all: hourlyAllStagesRows.map((h) => ({
+        clinic_code: h.clinic_code,
+        hour_slot: Number(h.hour_slot),
+        distinct_vn: Number(h.distinct_vn || 0),
+        avg_wait_min: roundOrNull(h.avg_wait_min)
+      })),
+      byStage: hourlyRows.map((h) => ({
+        clinic_code: h.clinic_code,
+        stage_code: h.stage_code,
+        hour_slot: Number(h.hour_slot),
+        distinct_vn: Number(h.distinct_vn || 0),
+        avg_wait_min: roundOrNull(h.avg_wait_min)
+      }))
+    }
   };
 }
 

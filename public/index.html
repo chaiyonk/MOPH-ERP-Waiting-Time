@@ -8,98 +8,66 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <!-- Full-Page Split Login View (Left: Technology, Right: Login Form, Bottom: Footer) -->
+  <!-- Full-Page Login View (Centered Login Card + Tech Stack in Footer) -->
   <div id="login-view" class="login-page" hidden>
     <main class="login-main">
-      <div class="login-split-card">
-        <!-- Left Panel: Technology & System Highlights -->
-        <section class="login-tech-panel" aria-label="เทคโนโลยีและโครงสร้างระบบ">
-          <div class="tech-brand">
-            <div class="brand-badge brand-badge-lg" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"/>
-                <polyline points="12 7 12 12 15.5 14"/>
-              </svg>
-            </div>
-            <div>
-              <span class="tech-eyebrow">HOSPITAL HIS INTEGRATION</span>
-              <h1 class="tech-title">MOPH-ERP Waiting Time</h1>
+      <section class="login-card-only" aria-labelledby="login-title">
+        <div class="login-brand-head">
+          <div class="brand-badge brand-badge-lg" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+          </div>
+          <div>
+            <span class="badge badge-info">Admin Portal</span>
+            <h1 id="login-title" class="login-card-title">MOPH-ERP Waiting Time</h1>
+            <p class="muted-text">ระบบจัดการระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
+          </div>
+        </div>
+
+        <form id="login-form" class="login-form" autocomplete="off">
+          <div class="form-field">
+            <label for="login-username">ชื่อผู้ใช้ (Username)</label>
+            <input type="text" id="login-username" class="text-input login-input" required value="admin" autocomplete="username" placeholder="admin">
+          </div>
+
+          <div class="form-field">
+            <label for="login-password">รหัสผ่าน (Password)</label>
+            <div class="password-input-wrap">
+              <input type="password" id="login-password" class="text-input login-input" required autocomplete="current-password" placeholder="กรอกรหัสผ่านผู้ดูแลระบบ">
+              <button type="button" id="btn-toggle-password" class="btn-password-toggle" aria-label="แสดงหรือซ่อนรหัสผ่าน">แสดง</button>
             </div>
           </div>
 
-          <p class="tech-lead">
-            ระบบดึงข้อมูล ตรวจสอบความถูกต้อง และส่งข้อมูลระยะเวลารอคอยของแต่ละ Clinic รอบเช้า (08:00–16:00) เข้าสู่ MOPH-ERP แบบอัตโนมัติ
-          </p>
+          <div id="login-error" class="alert alert-danger" hidden></div>
 
-          <h2 class="tech-section-heading">เทคโนโลยีและสถาปัตยกรรมระบบ</h2>
-          <div class="tech-grid">
-            <div class="tech-item">
-              <span class="tech-chip">Node.js 20 · Express</span>
-              <p>REST API แยกรายจุดบริการ (SCR–DRUG), CLI Log สด และ Auto-Scheduler วันละ 2 รอบ</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-chip">MariaDB · mysql2</span>
-              <p>Transaction Upsert ตาม <code>vn, stage_code, d_update</code> รองรับ TIS-620 / UTF-8 และ Hot-Reload Pool</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-chip">Docker Compose</span>
-              <p>Non-root Container, Read-only FS, Persistent Volume และระบบอัปเดตเวอร์ชันจาก GitHub</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-chip">Offline-Ready UI</span>
-              <p>SVG Donut &amp; Bar Charts ทำงานได้ 100% บนเครือข่าย LAN โรงพยาบาลโดยไม่พึ่ง CDN ภายนอก</p>
-            </div>
-            <div class="tech-item tech-item-wide">
-              <span class="tech-chip">Security Hardened</span>
-              <p>HMAC-SHA256 HttpOnly Session, AES-256-GCM DB Config, SQL/SSRF Guard, CSP &amp; Rate Limiting</p>
-            </div>
-          </div>
-        </section>
+          <button type="submit" id="btn-login-submit" class="btn btn-primary btn-lg login-submit-btn">
+            เข้าสู่ระบบ Dashboard
+          </button>
+        </form>
 
-        <!-- Right Panel: Sign-In Form -->
-        <section class="login-form-panel" aria-labelledby="login-title">
-          <div class="login-form-inner">
-            <div class="login-form-header">
-              <span class="badge badge-info">Admin Portal</span>
-              <h2 id="login-title">เข้าสู่ระบบ Dashboard</h2>
-              <p class="muted-text">กรุณาลงชื่อเข้าใช้ด้วยบัญชีผู้ดูแลระบบของโรงพยาบาล</p>
-            </div>
-
-            <form id="login-form" class="login-form" autocomplete="off">
-              <div class="form-field">
-                <label for="login-username">ชื่อผู้ใช้ (Username)</label>
-                <input type="text" id="login-username" class="text-input login-input" required value="admin" autocomplete="username" placeholder="admin">
-              </div>
-
-              <div class="form-field">
-                <label for="login-password">รหัสผ่าน (Password)</label>
-                <div class="password-input-wrap">
-                  <input type="password" id="login-password" class="text-input login-input" required autocomplete="current-password" placeholder="กรอกรหัสผ่านผู้ดูแลระบบ">
-                  <button type="button" id="btn-toggle-password" class="btn-password-toggle" aria-label="แสดงหรือซ่อนรหัสผ่าน">แสดง</button>
-                </div>
-              </div>
-
-              <div id="login-error" class="alert alert-danger" hidden></div>
-
-              <button type="submit" id="btn-login-submit" class="btn btn-primary btn-lg login-submit-btn">
-                เข้าสู่ระบบ Dashboard
-              </button>
-            </form>
-
-            <div class="login-security-note">
-              <span>เชื่อมต่อด้วย Signed HttpOnly Session Cookie</span>
-              <span>ตั้งค่าบัญชีผู้ใช้ในไฟล์ <code>.env</code> (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>)</span>
-            </div>
-          </div>
-        </section>
-      </div>
+        <div class="login-security-note">
+          <span>เชื่อมต่อด้วย Signed HttpOnly Session Cookie</span>
+          <span>ตั้งค่าบัญชีผู้ใช้ในไฟล์ <code>.env</code> (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>)</span>
+        </div>
+      </section>
     </main>
 
-    <footer class="page-footer">
+    <footer class="page-footer login-footer">
+      <div class="footer-tech-bar">
+        <span class="footer-tech-label">เทคโนโลยีและสถาปัตยกรรมระบบ:</span>
+        <div class="footer-tech-chips">
+          <span class="footer-chip" title="REST API แยกรายจุดบริการ (SCR–DRUG), CLI Log สด และ Auto-Scheduler">Node.js 20 · Express</span>
+          <span class="footer-chip" title="Transaction Upsert ตาม vn, stage_code, d_update รองรับ TIS-620 / UTF-8">MariaDB · mysql2</span>
+          <span class="footer-chip" title="Non-root Container, Read-only FS, Persistent Volume และ Web Updater">Docker Compose</span>
+          <span class="footer-chip" title="SVG Charts & Heatmap ทำงาน 100% ภายใน LAN โรงพยาบาลโดยไม่พึ่ง CDN">Offline-Ready UI</span>
+          <span class="footer-chip" title="HMAC-SHA256 HttpOnly Session, AES-256-GCM Config, SQL/SSRF Guard & CSP">Security Hardened</span>
+        </div>
+      </div>
       <div class="footer-inner">
         <span><strong>MOPH-ERP Waiting Time Dashboard</strong> v1.0.0 · Open-Source สำหรับโรงพยาบาล</span>
         <span class="footer-links">
-          <span>Node.js · MariaDB · Docker</span>
           <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
         </span>
       </div>
@@ -170,8 +138,8 @@
           <span>Dashboard &amp; ดึงข้อมูล</span>
         </button>
         <button type="button" role="tab" id="tab-clinic-summary" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-clinic-summary">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
-          <span>สรุปคลินิก × จุดบริการ</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/></svg>
+          <span>Heatmap คลินิก (08:00–16:00)</span>
         </button>
         <button type="button" role="tab" id="tab-raw" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-raw">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>
@@ -296,37 +264,77 @@
           </div>
         </section>
 
-        <!-- PANEL 2: Clinic & Stage Breakdown -->
+        <!-- PANEL 2: Clinic Hourly Density Heatmap (08:00 - 16:00) -->
         <section id="panel-clinic-summary" role="tabpanel" aria-labelledby="tab-clinic-summary" class="tab-panel" hidden>
           <div class="panel-inner">
             <div class="card">
-              <div class="card-header-compact">
-                <h2 id="clinic-table-caption">สรุปตามคลินิกและจุดบริการ (<code>clinic_code</code> × <code>stage_code</code>)</h2>
+              <div class="card-header">
+                <div>
+                  <h2 id="clinic-table-caption">Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง (08:00–16:00 น.)</h2>
+                  <p class="card-desc">แสดงจำนวนผู้รับบริการ (VN) ในแต่ละคลินิกแบ่งเป็นรายชั่วโมง เพื่อวิเคราะห์ช่วงเวลาที่คนไข้กระจุกตัว (Peak Hours) สำหรับวางแผนจัดอัตรากำลังคนและบริหารคิว</p>
+                </div>
                 <div class="inline-controls">
-                  <select id="clinic-summary-mode" class="select-input" aria-label="เลือกมุมมองตารางสรุป">
-                    <option value="clinic">สรุปรวมตามคลินิก</option>
-                    <option value="clinic_stage">แยกตามคลินิก × จุดบริการ</option>
+                  <select id="heatmap-stage-filter" class="select-input" aria-label="กรอง Heatmap ตามจุดบริการ">
+                    <option value="ALL">ทุกจุดบริการ (รวม)</option>
+                    <option value="SCR">SCR - พยาบาลซักประวัติ</option>
+                    <option value="PE">PE - พบแพทย์</option>
+                    <option value="LAB">LAB - ห้องปฏิบัติการ</option>
+                    <option value="XRAY">XRAY - รังสี</option>
+                    <option value="DRUG">DRUG - รับยา</option>
                   </select>
                 </div>
               </div>
+
+              <!-- Peak Hours KPI Summary -->
+              <div class="heatmap-kpi-strip" id="heatmap-kpi-strip">
+                <div class="heatmap-kpi-item">
+                  <span class="kpi-label">ช่วงเวลาหนาแน่นสูงสุด (Peak Hour)</span>
+                  <strong id="hm-peak-hour">-</strong>
+                </div>
+                <div class="heatmap-kpi-item">
+                  <span class="kpi-label">คลินิกที่หนาแน่นที่สุด</span>
+                  <strong id="hm-peak-clinic">-</strong>
+                </div>
+                <div class="heatmap-kpi-item">
+                  <span class="kpi-label">จุดกระจุกตัวสูงสุด (คลินิก × ชม.)</span>
+                  <strong id="hm-peak-cell">-</strong>
+                </div>
+              </div>
+
+              <!-- Color Scale Legend -->
+              <div class="heatmap-legend" aria-label="ระดับสีความหนาแน่นผู้รับบริการ">
+                <span class="muted-text">ความหนาแน่น:</span>
+                <span class="hm-leg-chip hm-lvl-0">0</span>
+                <span class="hm-leg-chip hm-lvl-1">น้อย</span>
+                <span class="hm-leg-chip hm-lvl-2">ปานกลาง</span>
+                <span class="hm-leg-chip hm-lvl-3">หนาแน่น</span>
+                <span class="hm-leg-chip hm-lvl-4">Peak Hour</span>
+                <span class="muted-text hm-leg-hint">(คลิกที่ช่องเพื่อดูข้อมูลดิบของคลินิกนั้น)</span>
+              </div>
+
               <div tabindex="0" role="region" aria-labelledby="clinic-table-caption" class="table-wrapper table-wrapper-tall">
-                <table id="clinic-summary-table">
-                  <caption class="sr-only">ตารางสรุประยะเวลารอคอยตามคลินิกและจุดบริการ</caption>
+                <table id="clinic-heatmap-table" class="heatmap-table">
+                  <caption class="sr-only">Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง 08:00 ถึง 16:00 แยกตามคลินิก</caption>
                   <thead>
                     <tr>
-                      <th>Clinic Code</th>
-                      <th id="col-stage-header" hidden>Stage</th>
-                      <th class="num">จำนวน VN</th>
-                      <th class="num">จำนวนแถว</th>
-                      <th class="num">เฉลี่ย (นาที)</th>
-                      <th class="num">ต่ำสุด (นาที)</th>
-                      <th class="num">สูงสุด (นาที)</th>
-                      <th class="num">ผิดปกติ</th>
+                      <th class="hm-clinic-col">Clinic Code</th>
+                      <th class="hm-hour-col">08:00</th>
+                      <th class="hm-hour-col">09:00</th>
+                      <th class="hm-hour-col">10:00</th>
+                      <th class="hm-hour-col">11:00</th>
+                      <th class="hm-hour-col">12:00</th>
+                      <th class="hm-hour-col">13:00</th>
+                      <th class="hm-hour-col">14:00</th>
+                      <th class="hm-hour-col">15:00</th>
+                      <th class="hm-hour-col">16:00</th>
+                      <th class="num">รวม VN</th>
+                      <th class="num">เฉลี่ย (น.)</th>
                     </tr>
                   </thead>
-                  <tbody id="clinic-summary-tbody">
-                    <tr><td colspan="8" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+                  <tbody id="clinic-heatmap-tbody">
+                    <tr><td colspan="12" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
                   </tbody>
+                  <tfoot id="clinic-heatmap-tfoot"></tfoot>
                 </table>
               </div>
             </div>

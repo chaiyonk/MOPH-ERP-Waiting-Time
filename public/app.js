@@ -77,9 +77,12 @@ const el = {
   chartStage: document.getElementById('chart-stage'),
   chartClinic: document.getElementById('chart-clinic'),
 
-  clinicSummaryMode: document.getElementById('clinic-summary-mode'),
-  colStageHeader: document.getElementById('col-stage-header'),
-  clinicSummaryTbody: document.getElementById('clinic-summary-tbody'),
+  heatmapStageFilter: document.getElementById('heatmap-stage-filter'),
+  hmPeakHour: document.getElementById('hm-peak-hour'),
+  hmPeakClinic: document.getElementById('hm-peak-clinic'),
+  hmPeakCell: document.getElementById('hm-peak-cell'),
+  clinicHeatmapTbody: document.getElementById('clinic-heatmap-tbody'),
+  clinicHeatmapTfoot: document.getElementById('clinic-heatmap-tfoot'),
 
   filterStage: document.getElementById('filter-stage'),
   filterClinic: document.getElementById('filter-clinic'),
@@ -816,35 +819,163 @@ function renderClinicChart(clinics) {
   });
 }
 
-function renderClinicSummaryTable() {
-  const summary = state.summary;
-  const mode = el.clinicSummaryMode.value;
-  const showStage = mode === 'clinic_stage';
-  el.colStageHeader.hidden = !showStage;
+const HEATMAP_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16];
 
-  const rows = showStage ? summary?.clinicStages || [] : summary?.clinics || [];
-  if (rows.length === 0) {
-    el.clinicSummaryTbody.innerHTML = `<tr><td colspan="${showStage ? 8 : 7}" class="empty-cell">ไม่พบข้อมูลสำหรับวันที่ ${escapeHtml(state.date)}</td></tr>`;
+function getHeatmapLevel(value, maxVal) {
+  if (!value || value <= 0) return 0;
+  if (!maxVal || maxVal <= 0) return 1;
+  const ratio = value / maxVal;
+  if (ratio >= 0.75) return 4;
+  if (ratio >= 0.45) return 3;
+  if (ratio >= 0.2) return 2;
+  return 1;
+}
+
+function renderClinicHeatmap() {
+  const summary = state.summary;
+  const stageFilter = el.heatmapStageFilter?.value || 'ALL';
+  const rawList =
+    stageFilter === 'ALL'
+      ? summary?.hourlyHeatmap?.all || []
+      : (summary?.hourlyHeatmap?.byStage || []).filter((r) => r.stage_code === stageFilter);
+
+  if (!rawList || rawList.length === 0) {
+    el.hmPeakHour.textContent = '-';
+    el.hmPeakClinic.textContent = '-';
+    el.hmPeakCell.textContent = '-';
+    el.clinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell">ไม่พบข้อมูลช่วงเวลา 08:00–16:00 น. สำหรับวันที่ ${escapeHtml(state.date)}</td></tr>`;
+    el.clinicHeatmapTfoot.innerHTML = '';
     return;
   }
 
-  el.clinicSummaryTbody.innerHTML = rows.map((r) => `
+  // Group by clinic_code -> hour_slot
+  const clinicMap = new Map();
+  const hourTotals = new Map(HEATMAP_HOURS.map((h) => [h, 0]));
+  let maxCellVn = 0;
+  let peakCell = null;
+
+  for (const row of rawList) {
+    const clinic = row.clinic_code;
+    const hr = Number(row.hour_slot);
+    const vn = Number(row.distinct_vn) || 0;
+    const avg = row.avg_wait_min;
+
+    if (!clinicMap.has(clinic)) {
+      clinicMap.set(clinic, {
+        clinic_code: clinic,
+        hours: new Map(),
+        totalVn: 0,
+        weightedWait: 0,
+        waitVnCount: 0
+      });
+    }
+    const entry = clinicMap.get(clinic);
+    entry.hours.set(hr, { vn, avg });
+    entry.totalVn += vn;
+    if (avg !== null && avg !== undefined) {
+      entry.weightedWait += Number(avg) * vn;
+      entry.waitVnCount += vn;
+    }
+
+    if (hourTotals.has(hr)) {
+      hourTotals.set(hr, hourTotals.get(hr) + vn);
+    }
+
+    if (vn > maxCellVn) {
+      maxCellVn = vn;
+      peakCell = { clinic, hr, vn };
+    }
+  }
+
+  const clinicsSorted = Array.from(clinicMap.values()).sort(
+    (a, b) => b.totalVn - a.totalVn || a.clinic_code.localeCompare(b.clinic_code)
+  );
+
+  // Compute Peak Hour & Peak Clinic KPIs
+  let peakHourSlot = null;
+  let peakHourVn = 0;
+  for (const [hr, cnt] of hourTotals.entries()) {
+    if (cnt > peakHourVn) {
+      peakHourVn = cnt;
+      peakHourSlot = hr;
+    }
+  }
+
+  const topClinic = clinicsSorted[0];
+  el.hmPeakHour.textContent =
+    peakHourSlot !== null
+      ? `${String(peakHourSlot).padStart(2, '0')}:00–${String(peakHourSlot).padStart(2, '0')}:59 น. (${fmtNum(peakHourVn)} VN)`
+      : '-';
+  el.hmPeakClinic.textContent = topClinic
+    ? `คลินิก ${topClinic.clinic_code} (${fmtNum(topClinic.totalVn)} VN)`
+    : '-';
+  el.hmPeakCell.textContent = peakCell
+    ? `คลินิก ${peakCell.clinic} ช่วง ${String(peakCell.hr).padStart(2, '0')}:00 น. (${fmtNum(peakCell.vn)} VN)`
+    : '-';
+
+  // Render rows
+  el.clinicHeatmapTbody.innerHTML = clinicsSorted.map((c) => {
+    const avgWait = c.waitVnCount > 0 ? c.weightedWait / c.waitVnCount : null;
+    const cellsHtml = HEATMAP_HOURS.map((hr) => {
+      const cell = c.hours.get(hr);
+      const vn = cell?.vn || 0;
+      const lvl = getHeatmapLevel(vn, maxCellVn);
+      const avgText = cell?.avg !== null && cell?.avg !== undefined ? `${fmtNum(cell.avg, 1)} นาที` : '-';
+      const title = `คลินิก ${c.clinic_code} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | ${fmtNum(vn)} VN | รอคอยเฉลี่ย ${avgText}`;
+
+      return `
+        <td
+          class="hm-cell hm-lvl-${lvl}"
+          data-label="${String(hr).padStart(2, '0')}:00"
+          data-hm-clinic="${escapeHtml(c.clinic_code)}"
+          title="${escapeHtml(title)}"
+        >${vn > 0 ? fmtNum(vn) : '-'}</td>
+      `;
+    }).join('');
+
+    return `
+      <tr>
+        <td class="hm-clinic-cell" data-label="Clinic Code">${escapeHtml(c.clinic_code)}</td>
+        ${cellsHtml}
+        <td class="num" data-label="รวม VN"><strong>${fmtNum(c.totalVn)}</strong></td>
+        <td class="num" data-label="เฉลี่ย (น.)">${avgWait !== null ? fmtNum(avgWait, 1) : '-'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  // Render footer totals per hour
+  const grandTotalVn = clinicsSorted.reduce((s, c) => s + c.totalVn, 0);
+  const footCells = HEATMAP_HOURS.map((hr) => {
+    const cnt = hourTotals.get(hr) || 0;
+    const isPeak = hr === peakHourSlot && cnt > 0;
+    return `<td title="รวมทุกคลินิกช่วง ${String(hr).padStart(2, '0')}:00 น.">${isPeak ? `🔥 ${fmtNum(cnt)}` : fmtNum(cnt)}</td>`;
+  }).join('');
+
+  el.clinicHeatmapTfoot.innerHTML = `
     <tr>
-      <td data-label="Clinic Code"><strong>${escapeHtml(r.clinic_code)}</strong></td>
-      ${showStage ? `<td data-label="Stage"><span class="badge badge-info">${escapeHtml(r.stage_code)}</span></td>` : ''}
-      <td data-label="จำนวน VN" class="num">${fmtNum(r.distinct_vn)}</td>
-      <td data-label="จำนวนแถว" class="num">${fmtNum(r.total_rows)}</td>
-      <td data-label="เฉลี่ย (นาที)" class="num">${fmtNum(r.avg_wait_min, 2)}</td>
-      <td data-label="ต่ำสุด (นาที)" class="num">${fmtNum(r.min_wait_min, 2)}</td>
-      <td data-label="สูงสุด (นาที)" class="num">${fmtNum(r.max_wait_min, 2)}</td>
-      <td data-label="ผิดปกติ" class="num">
-        ${r.anomaly_count > 0 ? `<span class="badge badge-danger">${fmtNum(r.anomaly_count)}</span>` : '<span class="badge badge-success">0</span>'}
-      </td>
+      <td class="hm-clinic-cell">รวมรายชั่วโมง</td>
+      ${footCells}
+      <td class="num">${fmtNum(grandTotalVn)}</td>
+      <td class="num">-</td>
     </tr>
-  `).join('');
+  `;
+
+  // Click cell -> jump to Raw Data tab filtered by clinic (+ stage)
+  el.clinicHeatmapTbody.querySelectorAll('[data-hm-clinic]').forEach((td) => {
+    td.addEventListener('click', () => {
+      const clinicCode = td.dataset.hmClinic;
+      if (!clinicCode) return;
+      el.filterClinic.value = clinicCode;
+      el.filterStage.value = stageFilter === 'ALL' ? '' : stageFilter;
+      state.rawPage = 1;
+      const rawTab = document.getElementById('tab-raw');
+      if (rawTab) activateMainTab(rawTab);
+      loadRawRecords();
+    });
+  });
 }
 
-el.clinicSummaryMode.addEventListener('change', renderClinicSummaryTable);
+el.heatmapStageFilter.addEventListener('change', renderClinicHeatmap);
 
 async function loadDashboard() {
   try {
@@ -874,12 +1005,13 @@ async function loadDashboard() {
     renderStageSwitches(data.stages);
     renderStageChart(data.stages);
     renderClinicChart(data.clinics);
-    renderClinicSummaryTable();
+    renderClinicHeatmap();
     updateSubmitPreview();
     await loadRawRecords();
   } catch (err) {
     renderStageSwitches(null);
-    el.clinicSummaryTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
+    el.clinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
+    el.clinicHeatmapTfoot.innerHTML = '';
     el.rawDataTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">กรุณาตรวจสอบการเชื่อมต่อ MariaDB ในแท็บ "เชื่อมต่อ MariaDB"</td></tr>`;
   }
 }
