@@ -11,7 +11,7 @@ function isAuthEnabled() {
 
 function isUsingDefaultPassword() {
   const configured = (process.env.ADMIN_PASSWORD || '').trim();
-  return !configured || configured === 'change_this_strong_admin_password';
+  return !configured || configured === FALLBACK_DEFAULT_PASSWORD || configured === 'change_this_strong_admin_password';
 }
 
 function getAdminCredentials() {

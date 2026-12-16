@@ -20,10 +20,12 @@ services:
       - PORT=3000
       - TZ=Asia/Bangkok
       - DATA_DIR=/app/data
-      - AUTH_ENABLED=${AUTH_ENABLED:-true}
-      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
-      - SESSION_TTL_HOURS=${SESSION_TTL_HOURS:-12}
+      # ==================== การตั้งค่า Login (แก้ไขบัญชี/รหัสผ่านตรงนี้ได้โดยตรง) ====================
+      - AUTH_ENABLED=true
+      - ADMIN_USERNAME=admin
+      - ADMIN_PASSWORD=admin1234
+      - SESSION_TTL_HOURS=12
+      # ======================================================================================
       - TRUST_PROXY=${TRUST_PROXY:-false}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-}

@@ -36,12 +36,9 @@ cp .env.example .env
 nano .env
 ```
 
-ค่าสำคัญที่ควรตั้งใน `.env`:
-- `HOST_PORT` — พอร์ตที่ว่างบน Server ของโรงพยาบาล (เช่น `3080`)
-- `ADMIN_USERNAME` และ `ADMIN_PASSWORD` — **แนะนำให้ตั้งรหัสผ่านที่ปลอดภัย** เพื่อเปิดระบบ Login ป้องกันผู้ไม่ได้รับอนุญาต
-- `CONFIG_SECRET` — สร้างคีย์สุ่มด้วย `openssl rand -hex 32`
-- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_CHARSET`, `DB_COLLATION`
-- `MOPH_ERP_BASE_URL` — URL ของ MOPH-ERP Auto-Submit Service ในโรงพยาบาล
+ค่าสำคัญที่ควรตั้ง:
+- **`docker-compose.yml`** — แก้ไข `ADMIN_USERNAME` และ `ADMIN_PASSWORD` (ค่าเริ่มต้นคือ `admin` / `admin1234` แนะนำเปลี่ยนก่อนใช้งานจริง)
+- **`.env`** — กำหนด `HOST_PORT`, `CONFIG_SECRET` (`openssl rand -hex 32`), `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_CHARSET`, `DB_COLLATION` และ `MOPH_ERP_BASE_URL`
 
 ### 3. สร้างโฟลเดอร์เก็บข้อมูล Persistent และสั่งรัน
 ```bash
