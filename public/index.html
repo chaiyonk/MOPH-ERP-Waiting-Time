@@ -31,7 +31,7 @@
             </span>
             <h2 class="login-visual-heading">ติดตามระยะเวลารอคอย<br>ครบทุกจุดบริการแบบเรียลไทม์</h2>
             <p class="login-visual-desc">
-              เชื่อมโยงข้อมูลเวลารอคอยผู้ป่วยนอกตั้งแต่คัดกรองจนถึงรับยา วิเคราะห์ช่วงเวลาหนาแน่นรายชั่วโมง และส่งออกข้อมูลเข้าสู่ MOPH-ERP ได้อย่างแม่นยำ
+              เชื่อมโยงข้อมูลเวลารอคอยผู้ป่วยนอกตั้งแต่พยาบาลซักประวัติจนถึงรับยา วิเคราะห์ช่วงเวลาหนาแน่นรายชั่วโมง และส่งออกข้อมูลเข้าสู่ MOPH-ERP ได้อย่างแม่นยำ
             </p>
           </div>
 
@@ -127,7 +127,7 @@
               <text x="78" y="219" text-anchor="middle" class="wt-svg-time-pill">8 นาที</text>
               <circle cx="78" cy="244" r="15" fill="#0d7a6f"/>
               <text x="78" y="248" text-anchor="middle" class="wt-svg-stage-code">SCR</text>
-              <text x="78" y="275" text-anchor="middle" class="wt-svg-stage-name">คัดกรอง</text>
+              <text x="78" y="275" text-anchor="middle" class="wt-svg-stage-name">พยาบาลซักประวัติ</text>
 
               <!-- Stage 2: PE -->
               <rect x="152" y="207" width="54" height="17" rx="8.5" fill="#fef3c7"/>
@@ -434,7 +434,7 @@
               <div class="card-header">
                 <div>
                   <h2 id="clinic-table-caption">Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง (08:00–16:00 น.)</h2>
-                  <p class="card-desc">แสดงจำนวนผู้รับบริการ (VN) ในแต่ละคลินิกแบ่งเป็นรายชั่วโมง เพื่อวิเคราะห์ช่วงเวลาที่คนไข้กระจุกตัว (Peak Hours) สำหรับวางแผนจัดอัตรากำลังคนและบริหารคิว</p>
+                  <p id="heatmap-mode-desc" class="card-desc">แสดงจำนวนผู้รับบริการ (VN) ในแต่ละคลินิกแบ่งเป็นรายชั่วโมง เพื่อวิเคราะห์ช่วงเวลาที่คนไข้กระจุกตัว (Peak Hours) สำหรับวางแผนจัดอัตรากำลังคนและบริหารคิว</p>
                 </div>
                 <div class="inline-controls">
                   <select id="heatmap-stage-filter" class="select-input" aria-label="กรอง Heatmap ตามจุดบริการ">
@@ -448,30 +448,50 @@
                 </div>
               </div>
 
+              <!-- Display Mode Switch Bar -->
+              <div class="heatmap-mode-bar">
+                <div class="hm-segmented-switch" role="group" aria-label="เลือกโหมดการแสดงผล Heatmap">
+                  <button type="button" id="btn-hm-mode-standard" class="hm-switch-btn is-active" data-hm-mode="standard" aria-pressed="true">
+                    <span>แบบมาตรฐาน</span>
+                    <small>ยอดผู้รับบริการทั้งหมด</small>
+                  </button>
+                  <button type="button" id="btn-hm-mode-bottleneck" class="hm-switch-btn hm-switch-bottleneck" data-hm-mode="bottleneck" aria-pressed="false">
+                    <span>เจาะลึกคอขวด</span>
+                    <small>เคสที่รอเกินเกณฑ์</small>
+                  </button>
+                </div>
+
+                <div id="hm-threshold-group" class="hm-threshold-switch" role="group" aria-label="เลือกเกณฑ์ระยะเวลารอคอยคอขวด" hidden>
+                  <span class="hm-threshold-label">เกณฑ์เวลารอคอย:</span>
+                  <button type="button" id="btn-hm-th-30" class="hm-threshold-btn is-active" data-hm-threshold="30" aria-pressed="true">รอเกิน 30 นาที</button>
+                  <button type="button" id="btn-hm-th-60" class="hm-threshold-btn" data-hm-threshold="60" aria-pressed="false">รอเกิน 1 ชม.</button>
+                </div>
+              </div>
+
               <!-- Peak Hours KPI Summary -->
               <div class="heatmap-kpi-strip" id="heatmap-kpi-strip">
                 <div class="heatmap-kpi-item">
-                  <span class="kpi-label">ช่วงเวลาหนาแน่นสูงสุด (Peak Hour)</span>
+                  <span id="hm-peak-hour-label" class="kpi-label">ช่วงเวลาหนาแน่นสูงสุด (Peak Hour)</span>
                   <strong id="hm-peak-hour">-</strong>
                 </div>
                 <div class="heatmap-kpi-item">
-                  <span class="kpi-label">คลินิกที่หนาแน่นที่สุด</span>
+                  <span id="hm-peak-clinic-label" class="kpi-label">คลินิกที่หนาแน่นที่สุด</span>
                   <strong id="hm-peak-clinic">-</strong>
                 </div>
                 <div class="heatmap-kpi-item">
-                  <span class="kpi-label">จุดกระจุกตัวสูงสุด (คลินิก × ชม.)</span>
+                  <span id="hm-peak-cell-label" class="kpi-label">จุดกระจุกตัวสูงสุด (คลินิก × ชม.)</span>
                   <strong id="hm-peak-cell">-</strong>
                 </div>
               </div>
 
               <!-- Color Scale Legend -->
-              <div class="heatmap-legend" aria-label="ระดับสีความหนาแน่นผู้รับบริการ">
-                <span class="muted-text">ความหนาแน่น:</span>
+              <div id="heatmap-legend" class="heatmap-legend" aria-label="ระดับสีความหนาแน่นผู้รับบริการ">
+                <span id="hm-legend-label" class="muted-text">ความหนาแน่น:</span>
                 <span class="hm-leg-chip hm-lvl-0">0</span>
                 <span class="hm-leg-chip hm-lvl-1">น้อย</span>
                 <span class="hm-leg-chip hm-lvl-2">ปานกลาง</span>
                 <span class="hm-leg-chip hm-lvl-3">หนาแน่น</span>
-                <span class="hm-leg-chip hm-lvl-4">Peak Hour</span>
+                <span id="hm-leg-chip-max" class="hm-leg-chip hm-lvl-4">Peak Hour</span>
                 <span class="muted-text hm-leg-hint">(คลิกที่ช่องเพื่อดูข้อมูลดิบของคลินิกนั้น)</span>
               </div>
 
@@ -490,8 +510,8 @@
                       <th class="hm-hour-col">14:00</th>
                       <th class="hm-hour-col">15:00</th>
                       <th class="hm-hour-col">16:00</th>
-                      <th class="num">รวม VN</th>
-                      <th class="num">เฉลี่ย (น.)</th>
+                      <th id="hm-total-col-header" class="num">รวม VN</th>
+                      <th id="hm-avg-col-header" class="num">เฉลี่ย (น.)</th>
                     </tr>
                   </thead>
                   <tbody id="clinic-heatmap-tbody">
