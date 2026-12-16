@@ -10,6 +10,7 @@ const HISTORY_FILE = path.join(DATA_DIR, 'submit-history.json');
 const MOPH_CONFIG_FILE = path.join(DATA_DIR, 'moph-config.json');
 const SCHEDULER_CONFIG_FILE = path.join(DATA_DIR, 'scheduler-config.json');
 const SCHEDULER_HISTORY_FILE = path.join(DATA_DIR, 'scheduler-history.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const AUTO_SECRET_FILE = path.join(DATA_DIR, '.secret.key');
 
 let cachedSecretKey = null;
@@ -297,6 +298,38 @@ function appendSchedulerHistory(entry) {
   return entry;
 }
 
+function hashPassword(plainPassword) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plainPassword), salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyPassword(plainPassword, storedHash) {
+  if (typeof storedHash !== 'string' || !storedHash.startsWith('scrypt:')) {
+    return false;
+  }
+  const [, salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto.scryptSync(String(plainPassword), salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function loadUsers() {
+  const list = readJsonSafe(USERS_FILE, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveUsers(users) {
+  writeJsonAtomic(USERS_FILE, users, 0o600);
+  return loadUsers();
+}
+
 module.exports = {
   DATA_DIR,
   getSecretKey,
@@ -315,5 +348,9 @@ module.exports = {
   loadSchedulerConfig,
   saveSchedulerConfig,
   loadSchedulerHistory,
-  appendSchedulerHistory
+  appendSchedulerHistory,
+  hashPassword,
+  verifyPassword,
+  loadUsers,
+  saveUsers
 };

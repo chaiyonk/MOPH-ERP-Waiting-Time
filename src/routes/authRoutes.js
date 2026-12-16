@@ -3,7 +3,7 @@ const {
   isAuthEnabled,
   isUsingDefaultPassword,
   getAdminCredentials,
-  safeEqual,
+  authenticateCredentials,
   signSessionToken,
   setSessionCookie,
   clearSessionCookie,
@@ -22,12 +22,16 @@ const loginRateLimiter = createRateLimiter({
 router.get('/status', (req, res) => {
   const authEnabled = isAuthEnabled();
   const user = getAuthenticatedUser(req);
+  const envAdmin = getAdminCredentials();
+  const isEnvAdminSession = Boolean(user && user.username === envAdmin.username);
+
   res.json({
     ok: true,
     authEnabled,
     authenticated: Boolean(user),
     username: user?.username || null,
-    usingDefaultPassword: authEnabled && isUsingDefaultPassword()
+    role: user?.role || null,
+    usingDefaultPassword: authEnabled && isEnvAdminSession && isUsingDefaultPassword()
   });
 });
 
@@ -37,31 +41,31 @@ router.post('/login', loginRateLimiter, (req, res) => {
       ok: true,
       authEnabled: false,
       authenticated: true,
-      username: 'local-admin'
+      username: 'local-admin',
+      role: 'admin',
+      usingDefaultPassword: false
     });
   }
 
   const { username, password } = req.body || {};
-  const expected = getAdminCredentials();
+  const result = authenticateCredentials(username, password);
 
-  const userOk = safeEqual(String(username || '').trim(), expected.username);
-  const passOk = safeEqual(String(password || ''), expected.password);
-
-  if (!userOk || !passOk) {
+  if (!result) {
     return res.status(401).json({
       ok: false,
       error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
     });
   }
 
-  const token = signSessionToken(expected.username);
+  const token = signSessionToken(result.username, result.role);
   setSessionCookie(res, token, req);
   return res.json({
     ok: true,
     authEnabled: true,
     authenticated: true,
-    username: expected.username,
-    usingDefaultPassword: isUsingDefaultPassword()
+    username: result.username,
+    role: result.role,
+    usingDefaultPassword: Boolean(result.usingDefaultPassword)
   });
 });
 

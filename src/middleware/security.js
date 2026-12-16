@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { getSecretKey } = require('../config/store');
+const { getSecretKey, loadUsers, verifyPassword } = require('../config/store');
 
 const SESSION_COOKIE_NAME = 'moph_erp_session';
 const SESSION_TTL_MS = Number(process.env.SESSION_TTL_HOURS || 12) * 60 * 60 * 1000;
@@ -35,9 +35,10 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function signSessionToken(username) {
+function signSessionToken(username, role = 'admin') {
   const payloadObj = {
     u: username,
+    r: role,
     exp: Date.now() + SESSION_TTL_MS
   };
   const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
@@ -108,16 +109,59 @@ function clearSessionCookie(res) {
   );
 }
 
+function authenticateCredentials(username, password) {
+  const cleanUser = String(username || '').trim();
+  const cleanPass = String(password || '');
+  if (!cleanUser || !cleanPass) return null;
+
+  // 1. Check primary admin from docker-compose.yml / env
+  const envAdmin = getAdminCredentials();
+  if (safeEqual(cleanUser, envAdmin.username) && safeEqual(cleanPass, envAdmin.password)) {
+    return {
+      username: envAdmin.username,
+      role: 'admin',
+      isEnvAdmin: true,
+      usingDefaultPassword: isUsingDefaultPassword()
+    };
+  }
+
+  // 2. Check custom users stored in /app/data/users.json
+  const users = loadUsers();
+  const matched = users.find((u) => String(u.username || '').toLowerCase() === cleanUser.toLowerCase());
+  if (!matched || matched.active === false) {
+    return null;
+  }
+
+  if (!verifyPassword(cleanPass, matched.passwordHash)) {
+    return null;
+  }
+
+  return {
+    username: matched.username,
+    displayName: matched.displayName || matched.username,
+    role: matched.role === 'admin' ? 'admin' : 'user',
+    isEnvAdmin: false,
+    usingDefaultPassword: false
+  };
+}
+
 function getAuthenticatedUser(req) {
-  if (!isAuthEnabled()) return { username: 'local-admin', authEnabled: false };
+  if (!isAuthEnabled()) return { username: 'local-admin', role: 'admin', authEnabled: false };
   const cookies = parseCookies(req);
   const payload = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
   if (!payload) return null;
-  return { username: payload.u, authEnabled: true };
+  return {
+    username: payload.u,
+    role: payload.r === 'user' ? 'user' : 'admin',
+    authEnabled: true
+  };
 }
 
 function requireAuth(req, res, next) {
-  if (!isAuthEnabled()) return next();
+  if (!isAuthEnabled()) {
+    req.user = { username: 'local-admin', role: 'admin', authEnabled: false };
+    return next();
+  }
   const user = getAuthenticatedUser(req);
   if (!user) {
     return res.status(401).json({
@@ -127,6 +171,17 @@ function requireAuth(req, res, next) {
     });
   }
   req.user = user;
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!isAuthEnabled()) return next();
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({
+      ok: false,
+      error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถจัดการผู้ใช้งานได้'
+    });
+  }
   return next();
 }
 
@@ -212,12 +267,14 @@ module.exports = {
   isAuthEnabled,
   isUsingDefaultPassword,
   getAdminCredentials,
+  authenticateCredentials,
   safeEqual,
   signSessionToken,
   setSessionCookie,
   clearSessionCookie,
   getAuthenticatedUser,
   requireAuth,
+  requireAdmin,
   securityHeaders,
   createRateLimiter,
   buildCorsOptions

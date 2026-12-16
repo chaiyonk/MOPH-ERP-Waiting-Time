@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.2.0</span>
+          <span class="version-pill app-version-pill">v1.3.0</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
         </span>
         <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer" class="header-repo-link">GitHub Repository</a>
@@ -193,7 +193,7 @@
           <form id="login-form" class="login-form" autocomplete="off">
             <div class="form-field">
               <label for="login-username">ชื่อผู้ใช้ (Username)</label>
-              <input type="text" id="login-username" class="text-input login-input" required value="admin" autocomplete="username" placeholder="admin">
+              <input type="text" id="login-username" class="text-input login-input" required autocomplete="username" placeholder="กรอกชื่อผู้ใช้">
             </div>
 
             <div class="form-field">
@@ -250,7 +250,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.2.0</span>
+              <span class="version-pill app-version-pill">v1.3.0</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -298,7 +298,7 @@
       <div class="main-tablist" role="tablist" aria-label="เมนูหลักระบบ MOPH-ERP">
         <button type="button" role="tab" id="tab-dashboard" class="main-tab" aria-selected="true" tabindex="0" data-panel="panel-dashboard">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          <span>Dashboard &amp; ดึงข้อมูล</span>
+          <span>Dashboard &amp; ดึง/ส่งข้อมูล</span>
         </button>
         <button type="button" role="tab" id="tab-clinic-summary" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-clinic-summary">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/></svg>
@@ -317,8 +317,12 @@
           <span>เชื่อมต่อ MariaDB</span>
         </button>
         <button type="button" role="tab" id="tab-submit" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-submit">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-          <span>ส่งข้อมูล MOPH-ERP</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+          <span>ตั้งค่า Auto-Submit &amp; API</span>
+        </button>
+        <button type="button" role="tab" id="tab-users" class="main-tab" aria-selected="false" tabindex="-1" data-panel="panel-users" hidden>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>จัดการผู้ใช้งาน</span>
         </button>
       </div>
 
@@ -379,6 +383,65 @@
                   <button type="button" id="btn-refresh-extract-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
                 </div>
                 <pre id="extract-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)</pre>
+              </div>
+            </div>
+
+            <!-- Send MOPH-ERP Card (Moved here for convenient Extract -> Submit workflow) -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>ส่งข้อมูลระยะเวลารอคอยเข้า MOPH-ERP (Auto-Submit Runner)</h2>
+                  <p class="card-desc">ตรวจสอบยอดข้อมูลในตาราง <code>visit_timestamp</code> ของวันที่เลือก และเรียกส่งผ่าน Backend ไปยัง Service MOPH-ERP</p>
+                </div>
+                <button type="button" id="btn-submit-moph" class="btn btn-primary btn-lg">
+                  ส่งข้อมูล MOPH-ERP
+                </button>
+              </div>
+
+              <div class="submit-preview-box">
+                <div class="submit-endpoint-row">
+                  <span class="badge badge-info">POST</span>
+                  <code id="submit-target-url">http://127.0.0.1:30012/auto-submit/date/YYYY-MM-DD</code>
+                </div>
+                <div id="submit-anomaly-warning" class="alert alert-warning" hidden></div>
+                <div id="submit-stage-summary" class="submit-stage-pills"></div>
+              </div>
+
+              <div class="range-extract-bar">
+                <div class="range-extract-title">
+                  <strong>ส่งข้อมูลช่วงวันที่ (Date Range Submit)</strong>
+                  <span class="muted-text">ทยอยส่งทีละวันไปยัง MOPH-ERP ต่อเนื่อง (สูงสุด 62 วัน/ครั้ง)</span>
+                </div>
+                <div class="range-extract-controls">
+                  <label class="range-field">
+                    <span>ตั้งแต่</span>
+                    <input type="date" id="moph-range-start-date" class="date-input" aria-label="วันที่เริ่มต้นส่ง MOPH-ERP">
+                  </label>
+                  <label class="range-field">
+                    <span>ถึง</span>
+                    <input type="date" id="moph-range-end-date" class="date-input" aria-label="วันที่สิ้นสุดส่ง MOPH-ERP">
+                  </label>
+                  <button type="button" id="btn-submit-moph-range" class="btn btn-primary">ส่งข้อมูลช่วงวันที่</button>
+                </div>
+              </div>
+
+              <div id="submit-latest-result" class="response-card" hidden>
+                <div class="response-header">
+                  <strong>ผลลัพธ์การส่งล่าสุด</strong>
+                  <div class="action-group">
+                    <span id="submit-res-status" class="badge">HTTP -</span>
+                    <span id="submit-res-duration" class="muted-text">- ms</span>
+                  </div>
+                </div>
+                <pre id="submit-res-body" class="code-block"></pre>
+              </div>
+
+              <div class="cli-log-panel">
+                <div class="cli-log-header">
+                  <span class="cli-log-title">CLI Log — ส่งข้อมูล MOPH-ERP</span>
+                  <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                </div>
+                <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
               </div>
             </div>
 
@@ -804,64 +867,6 @@
             </div>
 
             <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2>ส่งข้อมูลระยะเวลารอคอยเข้า MOPH-ERP (Auto-Submit Runner)</h2>
-                  <p class="card-desc">ตรวจสอบยอดข้อมูลในตาราง <code>visit_timestamp</code> ของวันที่เลือก และเรียกส่งผ่าน Backend ไปยัง Service MOPH-ERP</p>
-                </div>
-                <button type="button" id="btn-submit-moph" class="btn btn-primary btn-lg">
-                  ส่งข้อมูล MOPH-ERP
-                </button>
-              </div>
-
-              <div class="submit-preview-box">
-                <div class="submit-endpoint-row">
-                  <span class="badge badge-info">POST</span>
-                  <code id="submit-target-url">http://127.0.0.1:30012/auto-submit/date/YYYY-MM-DD</code>
-                </div>
-                <div id="submit-anomaly-warning" class="alert alert-warning" hidden></div>
-                <div id="submit-stage-summary" class="submit-stage-pills"></div>
-              </div>
-
-              <div class="range-extract-bar">
-                <div class="range-extract-title">
-                  <strong>ส่งข้อมูลช่วงวันที่ (Date Range Submit)</strong>
-                  <span class="muted-text">ทยอยส่งทีละวันไปยัง MOPH-ERP ต่อเนื่อง (สูงสุด 62 วัน/ครั้ง)</span>
-                </div>
-                <div class="range-extract-controls">
-                  <label class="range-field">
-                    <span>ตั้งแต่</span>
-                    <input type="date" id="moph-range-start-date" class="date-input" aria-label="วันที่เริ่มต้นส่ง MOPH-ERP">
-                  </label>
-                  <label class="range-field">
-                    <span>ถึง</span>
-                    <input type="date" id="moph-range-end-date" class="date-input" aria-label="วันที่สิ้นสุดส่ง MOPH-ERP">
-                  </label>
-                  <button type="button" id="btn-submit-moph-range" class="btn btn-primary">ส่งข้อมูลช่วงวันที่</button>
-                </div>
-              </div>
-
-              <div id="submit-latest-result" class="response-card" hidden>
-                <div class="response-header">
-                  <strong>ผลลัพธ์การส่งล่าสุด</strong>
-                  <div class="action-group">
-                    <span id="submit-res-status" class="badge">HTTP -</span>
-                    <span id="submit-res-duration" class="muted-text">- ms</span>
-                  </div>
-                </div>
-                <pre id="submit-res-body" class="code-block"></pre>
-              </div>
-
-              <div class="cli-log-panel">
-                <div class="cli-log-header">
-                  <span class="cli-log-title">CLI Log — ส่งข้อมูล MOPH-ERP</span>
-                  <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
-                </div>
-                <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
-              </div>
-            </div>
-
-            <div class="card">
               <div class="card-header-compact">
                 <h3 id="scheduler-history-caption">ประวัติการทำงานอัตโนมัติ (Pipeline Step 1 → Step 2)</h3>
                 <button type="button" id="btn-refresh-scheduler" class="btn btn-ghost btn-sm">รีเฟรชประวัติ</button>
@@ -906,6 +911,73 @@
                   </thead>
                   <tbody id="history-tbody">
                     <tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 7: User Management (Admin Only) -->
+        <section id="panel-users" role="tabpanel" aria-labelledby="tab-users" class="tab-panel" hidden>
+          <div class="panel-inner">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>เพิ่มผู้ใช้งานใหม่ (จัดเก็บใน <code>/app/data/users.json</code>)</h2>
+                  <p class="card-desc">รหัสผ่านถูกเข้ารหัสด้วย <code>scrypt + salt</code> เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถเพิ่ม แก้ไข หรือลบผู้ใช้งานได้</p>
+                </div>
+                <span class="badge badge-info">Admin Only</span>
+              </div>
+
+              <form id="user-create-form" autocomplete="off">
+                <div class="users-form-grid">
+                  <div class="form-field">
+                    <label for="new-user-username">Username</label>
+                    <input type="text" id="new-user-username" class="text-input" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9._-]+" placeholder="เช่น staff01">
+                  </div>
+                  <div class="form-field">
+                    <label for="new-user-display">ชื่อแสดง (Display Name)</label>
+                    <input type="text" id="new-user-display" class="text-input" placeholder="เช่น เจ้าหน้าที่ศูนย์ข้อมูล">
+                  </div>
+                  <div class="form-field">
+                    <label for="new-user-password">รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)</label>
+                    <input type="password" id="new-user-password" class="text-input" required minlength="6" placeholder="กำหนดรหัสผ่าน">
+                  </div>
+                  <div class="form-field">
+                    <label for="new-user-role">สิทธิ์ (Role)</label>
+                    <select id="new-user-role" class="select-input">
+                      <option value="user">User (ดึงและส่งข้อมูลได้)</option>
+                      <option value="admin">Admin (จัดการผู้ใช้งานได้)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="editor-actions">
+                  <button type="submit" id="btn-create-user" class="btn btn-primary btn-sm">เพิ่มผู้ใช้งาน</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header-compact">
+                <h3 id="users-table-caption">รายชื่อผู้ใช้งานทั้งหมด</h3>
+                <button type="button" id="btn-refresh-users" class="btn btn-ghost btn-sm">รีเฟรชรายชื่อ</button>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="users-table-caption" class="table-wrapper">
+                <table id="users-table">
+                  <caption class="sr-only">ตารางรายชื่อผู้ใช้งานระบบ</caption>
+                  <thead>
+                    <tr>
+                      <th>Username</th>
+                      <th>ชื่อแสดง</th>
+                      <th>สิทธิ์</th>
+                      <th>สถานะ</th>
+                      <th>อัปเดตล่าสุด</th>
+                      <th>จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-tbody">
+                    <tr><td colspan="6" class="empty-cell">กำลังโหลดรายชื่อผู้ใช้งาน...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -963,6 +1035,22 @@
         <button type="button" id="btn-trigger-update" class="btn btn-primary btn-sm">อัปเดตระบบเดี๋ยวนี้ (Pull &amp; Rebuild)</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Reset User Password Dialog -->
+  <dialog id="reset-pw-dialog" class="modal-dialog" aria-labelledby="reset-pw-title">
+    <form id="reset-pw-form" class="modal-content" autocomplete="off">
+      <h3 id="reset-pw-title">เปลี่ยนรหัสผ่านผู้ใช้งาน</h3>
+      <p id="reset-pw-desc" class="modal-message"></p>
+      <div class="form-field">
+        <label for="reset-pw-input">รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)</label>
+        <input type="password" id="reset-pw-input" class="text-input" required minlength="6" placeholder="กรอกรหัสผ่านใหม่">
+      </div>
+      <div class="modal-actions login-actions">
+        <button type="button" id="btn-cancel-reset-pw" class="btn btn-secondary">ยกเลิก</button>
+        <button type="submit" id="btn-confirm-reset-pw" class="btn btn-primary">บันทึกรหัสผ่านใหม่</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Toast Container -->

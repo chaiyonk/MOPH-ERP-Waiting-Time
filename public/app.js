@@ -11,6 +11,8 @@ const state = {
   date: '',
   today: '',
   authEnabled: false,
+  userRole: 'user',
+  currentUsername: '',
   mophBaseUrl: 'http://127.0.0.1:30012',
   mophPathTemplate: '/auto-submit/date/{date}',
   mophTimeoutMs: 60000,
@@ -57,6 +59,21 @@ const el = {
 
   mainTabs: Array.from(document.querySelectorAll('.main-tab')),
   tabPanels: Array.from(document.querySelectorAll('.tab-panel')),
+  tabUsers: document.getElementById('tab-users'),
+  userCreateForm: document.getElementById('user-create-form'),
+  newUserUsername: document.getElementById('new-user-username'),
+  newUserDisplay: document.getElementById('new-user-display'),
+  newUserPassword: document.getElementById('new-user-password'),
+  newUserRole: document.getElementById('new-user-role'),
+  btnCreateUser: document.getElementById('btn-create-user'),
+  btnRefreshUsers: document.getElementById('btn-refresh-users'),
+  usersTbody: document.getElementById('users-tbody'),
+  resetPwDialog: document.getElementById('reset-pw-dialog'),
+  resetPwForm: document.getElementById('reset-pw-form'),
+  resetPwDesc: document.getElementById('reset-pw-desc'),
+  resetPwInput: document.getElementById('reset-pw-input'),
+  btnCancelResetPw: document.getElementById('btn-cancel-reset-pw'),
+  btnConfirmResetPw: document.getElementById('btn-confirm-reset-pw'),
 
   stageSwitchesGrid: document.getElementById('stage-switches-grid'),
   btnExtractAll: document.getElementById('btn-extract-all'),
@@ -279,8 +296,10 @@ function activateMainTab(tabBtn) {
     loadMophConfig();
     updateSubmitPreview();
     loadSubmitHistory();
-    loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
     loadCliLogs('', el.schedulerCliLog, 'ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)');
+  }
+  if (targetPanelId === 'panel-users' && state.userRole === 'admin') {
+    loadUsers();
   }
 }
 
@@ -2056,19 +2075,177 @@ el.btnTriggerUpdate.addEventListener('click', async () => {
   }
 });
 
+/* ==================== USER MANAGEMENT (ADMIN) ==================== */
+let resetPwTargetUsername = null;
+
+async function loadUsers() {
+  if (state.userRole !== 'admin' || !el.usersTbody) return;
+  try {
+    const { data } = await apiFetch('/api/users');
+    if (!data || data.length === 0) {
+      el.usersTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">ไม่พบรายชื่อผู้ใช้งาน</td></tr>';
+      return;
+    }
+
+    el.usersTbody.innerHTML = data.map((u) => {
+      const roleBadge = u.role === 'admin'
+        ? '<span class="badge badge-info">Admin</span>'
+        : '<span class="badge badge-neutral">User</span>';
+      const statusBadge = u.active
+        ? '<span class="badge badge-success">ใช้งานอยู่</span>'
+        : '<span class="badge badge-danger">ปิดใช้งาน</span>';
+      const isSelf = state.currentUsername.toLowerCase() === String(u.username || '').toLowerCase();
+
+      const actionsHtml = u.isEnvAdmin
+        ? '<span class="muted-text">ตั้งค่าใน docker-compose.yml</span>'
+        : `
+          <div class="user-actions-cell">
+            <button type="button" class="btn btn-secondary btn-sm btn-user-reset-pw" data-username="${escapeHtml(u.username)}">เปลี่ยนรหัส</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-user-toggle" data-username="${escapeHtml(u.username)}" data-active="${u.active ? '1' : '0'}" ${isSelf ? 'disabled' : ''}>${u.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</button>
+            <button type="button" class="btn btn-danger-outline btn-sm btn-user-delete" data-username="${escapeHtml(u.username)}" ${isSelf ? 'disabled' : ''}>ลบ</button>
+          </div>
+        `;
+
+      return `
+        <tr>
+          <td data-label="Username"><code>${escapeHtml(u.username)}</code>${isSelf ? ' <span class="muted-text">(คุณ)</span>' : ''}</td>
+          <td data-label="ชื่อแสดง">${escapeHtml(u.displayName || u.username)}</td>
+          <td data-label="สิทธิ์">${roleBadge}</td>
+          <td data-label="สถานะ">${statusBadge}</td>
+          <td data-label="อัปเดตล่าสุด">${u.updatedAt ? escapeHtml(fmtDateTime(u.updatedAt)) : '-'}</td>
+          <td data-label="จัดการ">${actionsHtml}</td>
+        </tr>
+      `;
+    }).join('');
+
+    el.usersTbody.querySelectorAll('.btn-user-reset-pw').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        resetPwTargetUsername = btn.dataset.username;
+        el.resetPwDesc.textContent = `ตั้งรหัสผ่านใหม่สำหรับผู้ใช้ "${resetPwTargetUsername}"`;
+        el.resetPwInput.value = '';
+        el.resetPwDialog.showModal();
+        el.resetPwInput.focus();
+      });
+    });
+
+    el.usersTbody.querySelectorAll('.btn-user-toggle').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        const currentlyActive = btn.dataset.active === '1';
+        try {
+          const res = await apiFetch(`/api/users/${encodeURIComponent(username)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ active: !currentlyActive })
+          });
+          showToast(res.message || 'อัปเดตสถานะผู้ใช้งานแล้ว');
+          await loadUsers();
+        } catch (err) {
+          showToast(`อัปเดตไม่สำเร็จ: ${err.message}`, 'error');
+        }
+      });
+    });
+
+    el.usersTbody.querySelectorAll('.btn-user-delete').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.username;
+        const ok = await confirmAction(
+          `ยืนยันลบผู้ใช้งาน "${username}"?`,
+          'บัญชีนี้จะไม่สามารถเข้าสู่ระบบได้อีกต่อไป'
+        );
+        if (!ok) return;
+        try {
+          const res = await apiFetch(`/api/users/${encodeURIComponent(username)}`, {
+            method: 'DELETE'
+          });
+          showToast(res.message || `ลบผู้ใช้งาน ${username} แล้ว`, 'warning');
+          await loadUsers();
+        } catch (err) {
+          showToast(`ลบผู้ใช้งานไม่สำเร็จ: ${err.message}`, 'error');
+        }
+      });
+    });
+  } catch (err) {
+    el.usersTbody.innerHTML = `<tr><td colspan="6" class="empty-cell text-danger">โหลดรายชื่อไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+if (el.userCreateForm) {
+  el.userCreateForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el.btnCreateUser.disabled = true;
+    try {
+      const res = await apiFetch('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: el.newUserUsername.value.trim(),
+          displayName: el.newUserDisplay.value.trim(),
+          password: el.newUserPassword.value,
+          role: el.newUserRole.value
+        })
+      });
+      showToast(res.message || 'เพิ่มผู้ใช้งานเรียบร้อยแล้ว');
+      el.userCreateForm.reset();
+      await loadUsers();
+    } catch (err) {
+      showToast(`เพิ่มผู้ใช้งานไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.btnCreateUser.disabled = false;
+    }
+  });
+}
+
+if (el.btnRefreshUsers) {
+  el.btnRefreshUsers.addEventListener('click', loadUsers);
+}
+
+if (el.btnCancelResetPw) {
+  el.btnCancelResetPw.addEventListener('click', () => {
+    resetPwTargetUsername = null;
+    el.resetPwDialog.close();
+  });
+}
+
+if (el.resetPwForm) {
+  el.resetPwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!resetPwTargetUsername) return;
+    el.btnConfirmResetPw.disabled = true;
+    try {
+      const res = await apiFetch(`/api/users/${encodeURIComponent(resetPwTargetUsername)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ password: el.resetPwInput.value })
+      });
+      showToast(res.message || 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+      el.resetPwDialog.close();
+      resetPwTargetUsername = null;
+      await loadUsers();
+    } catch (err) {
+      showToast(`เปลี่ยนรหัสผ่านไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.btnConfirmResetPw.disabled = false;
+    }
+  });
+}
+
 /* ==================== AUTH ==================== */
 function showLoginView() {
   el.appShell.hidden = true;
   el.loginView.hidden = false;
   el.loginError.hidden = true;
+  el.loginUsername.value = '';
   el.loginPassword.value = '';
-  el.loginPassword.focus();
+  requestAnimationFrame(() => el.loginUsername.focus());
 }
 
-function showDashboardView(usingDefaultPassword = false, username = '') {
+function showDashboardView(usingDefaultPassword = false, username = '', role = 'user') {
+  state.currentUsername = username || '';
+  state.userRole = role === 'admin' ? 'admin' : 'user';
   el.loginView.hidden = true;
   el.appShell.hidden = false;
   el.btnLogout.hidden = !state.authEnabled;
+  if (el.tabUsers) {
+    el.tabUsers.hidden = state.userRole !== 'admin';
+  }
   if (el.logoutBtnText) {
     el.logoutBtnText.textContent = username ? `ออกจากระบบ (${username})` : 'ออกจากระบบ';
   }
@@ -2107,7 +2284,7 @@ el.loginForm.addEventListener('submit', async (e) => {
       el.loginError.hidden = false;
       return;
     }
-    showDashboardView(Boolean(payload.usingDefaultPassword), payload.username || '');
+    showDashboardView(Boolean(payload.usingDefaultPassword), payload.username || '', payload.role || 'user');
     showToast(`เข้าสู่ระบบสำเร็จ (${payload.username})`);
     await loadAllInitialData();
   } catch (err) {
@@ -2171,7 +2348,7 @@ async function init() {
       showLoginView();
       return;
     }
-    showDashboardView(Boolean(authStatus.usingDefaultPassword), authStatus.username || '');
+    showDashboardView(Boolean(authStatus.usingDefaultPassword), authStatus.username || '', authStatus.role || 'user');
   } catch {
     showDashboardView(false);
   }

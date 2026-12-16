@@ -1978,6 +1978,19 @@ td.num {
   text-align: right;
 }
 
+/* ==================== USER MANAGEMENT ==================== */
+.users-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.user-actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* Toasts */
 .toast-container {
   position: fixed;
