@@ -58,8 +58,10 @@ const el = {
   btnLoginSubmit: document.getElementById('btn-login-submit'),
 
   mainTabs: Array.from(document.querySelectorAll('.main-tab')),
+  headerNavBtns: Array.from(document.querySelectorAll('.header-nav-btn')),
   tabPanels: Array.from(document.querySelectorAll('.tab-panel')),
-  tabUsers: document.getElementById('tab-users'),
+  btnNavSubmit: document.getElementById('btn-nav-submit'),
+  tabUsers: document.getElementById('btn-nav-users'),
   userCreateForm: document.getElementById('user-create-form'),
   newUserUsername: document.getElementById('new-user-username'),
   newUserDisplay: document.getElementById('new-user-display'),
@@ -277,19 +279,24 @@ async function apiFetch(url, options = {}) {
   return payload;
 }
 
-/* ==================== TABS ==================== */
-function activateMainTab(tabBtn) {
-  const targetPanelId = tabBtn.dataset.panel;
+/* ==================== TABS & HEADER NAV ==================== */
+function activatePanelById(targetPanelId, sourceTabBtn = null) {
   el.mainTabs.forEach((btn) => {
-    const selected = btn === tabBtn;
+    const selected = sourceTabBtn ? btn === sourceTabBtn : btn.dataset.panel === targetPanelId;
     btn.setAttribute('aria-selected', String(selected));
     btn.tabIndex = selected ? 0 : -1;
   });
-  el.tabPanels.forEach((panel) => {
-    const active = panel.id === targetPanelId;
-    panel.hidden = !active;
+  el.headerNavBtns.forEach((btn) => {
+    const active = btn.dataset.panel === targetPanelId;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
   });
-  tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  el.tabPanels.forEach((panel) => {
+    panel.hidden = panel.id !== targetPanelId;
+  });
+  if (sourceTabBtn) {
+    sourceTabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 
   if (targetPanelId === 'panel-submit') {
     loadSchedulerStatus();
@@ -302,6 +309,14 @@ function activateMainTab(tabBtn) {
     loadUsers();
   }
 }
+
+function activateMainTab(tabBtn) {
+  activatePanelById(tabBtn.dataset.panel, tabBtn);
+}
+
+el.headerNavBtns.forEach((btn) => {
+  btn.addEventListener('click', () => activatePanelById(btn.dataset.panel));
+});
 
 el.mainTabs.forEach((tab, idx) => {
   tab.addEventListener('click', () => activateMainTab(tab));
