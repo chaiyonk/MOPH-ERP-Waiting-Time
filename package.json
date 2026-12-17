@@ -1,6 +1,6 @@
 {
   "name": "moph-erp-waiting-time-dashboard",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Web Dashboard for extracting, monitoring, validating, and submitting morning clinic waiting times from HIS MariaDB to MOPH-ERP",
   "main": "src/server.js",
   "scripts": {

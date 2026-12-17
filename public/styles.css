@@ -1988,10 +1988,10 @@ td.num {
 }
 
 .hm-lvl-0 { background: #f8fafc; color: #94a3b8; font-weight: 500; }
-.hm-lvl-1 { background: #ccfbf1; color: #115e59; }
-.hm-lvl-2 { background: #5eead4; color: #134e4a; }
-.hm-lvl-3 { background: #fcd34d; color: #78350f; }
-.hm-lvl-4 { background: #f87171; color: #ffffff; }
+.hm-lvl-1 { background: #ccfbf1; color: #000000; }
+.hm-lvl-2 { background: #5eead4; color: #000000; }
+.hm-lvl-3 { background: #fcd34d; color: #000000; }
+.hm-lvl-4 { background: #f87171; color: #000000; }
 
 .is-bottleneck .hm-lvl-1 { background: #fef3c7; color: #92400e; }
 .is-bottleneck .hm-lvl-2 { background: #fdba74; color: #7c2d12; }
@@ -2000,6 +2000,7 @@ td.num {
 
 .heatmap-table tfoot td {
   background: #edf2f7;
+  color: #000000;
   font-weight: 800;
   border-top: 2px solid var(--border-strong);
   text-align: center;
