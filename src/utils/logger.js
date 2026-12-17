@@ -59,9 +59,26 @@ function getRecentLogs(tagFilter = null, limit = 100) {
   return filtered.slice(-safeLimit);
 }
 
+function clearLogs(tagFilter = null) {
+  if (!tagFilter) {
+    const count = logBuffer.length;
+    logBuffer.length = 0;
+    return count;
+  }
+  const before = logBuffer.length;
+  for (let i = logBuffer.length - 1; i >= 0; i--) {
+    const tag = logBuffer[i].tag;
+    if (tag === tagFilter || tag.startsWith(tagFilter)) {
+      logBuffer.splice(i, 1);
+    }
+  }
+  return before - logBuffer.length;
+}
+
 module.exports = {
   info: (tag, message, meta) => writeLog('INFO', tag, message, meta),
   warn: (tag, message, meta) => writeLog('WARN', tag, message, meta),
   error: (tag, message, meta) => writeLog('ERROR', tag, message, meta),
-  getRecentLogs
+  getRecentLogs,
+  clearLogs
 };

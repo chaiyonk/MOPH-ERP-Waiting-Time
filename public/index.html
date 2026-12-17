@@ -14,8 +14,12 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.4.0</span>
+          <span class="version-pill app-version-pill">v1.5.0</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
+          <button type="button" id="btn-open-executive" class="btn btn-primary btn-sm exec-open-btn" title="ดูภาพรวม Heatmap และกราฟเวลารอคอยสำหรับผู้บริหารโดยไม่ต้องเข้าสู่ระบบ">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+            <span>Dashboard สำหรับผู้บริหาร</span>
+          </button>
         </span>
         <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer" class="header-repo-link">GitHub Repository</a>
       </div>
@@ -233,6 +237,182 @@
     </footer>
   </div>
 
+  <!-- Executive Read-Only Dashboard View (Accessible from Login Header without Login — Aggregate Only) -->
+  <div id="executive-view" class="app-shell executive-shell" hidden>
+    <header class="app-header">
+      <div class="header-top-row">
+        <div class="header-brand">
+          <div class="brand-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="header-title-line">
+              <h1>Dashboard สำหรับผู้บริหาร (Executive View)</h1>
+              <span class="version-pill app-version-pill">v1.5.0</span>
+              <span class="badge badge-info">Read-Only · Aggregate Only</span>
+            </div>
+            <p class="subtitle">ภาพรวมระยะเวลารอคอยและ Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง รอบเช้า (08:00–16:00 น.)</p>
+          </div>
+        </div>
+        <div class="header-top-actions">
+          <button type="button" id="btn-exec-refresh" class="btn btn-secondary btn-sm">รีเฟรชข้อมูล</button>
+          <button type="button" id="btn-exec-back-login" class="btn btn-primary btn-sm">กลับหน้าเข้าสู่ระบบ</button>
+        </div>
+      </div>
+
+      <div class="header-bottom-row">
+        <div class="date-control-group">
+          <label for="exec-date" class="control-label">วันที่ข้อมูล (YYYY-MM-DD)</label>
+          <div class="date-input-row">
+            <input type="date" id="exec-date" class="date-input" aria-label="เลือกวันที่ดูข้อมูลผู้บริหาร">
+            <button type="button" id="btn-exec-today" class="btn btn-ghost btn-sm">วันนี้</button>
+          </div>
+        </div>
+        <span id="exec-updated-label" class="muted-text">กำลังโหลดข้อมูล...</span>
+      </div>
+    </header>
+
+    <main class="panel-inner">
+      <!-- Executive KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">จำนวนผู้รับบริการ (VN ไม่ซ้ำ)</span>
+          <strong id="exec-kpi-vn" class="kpi-value">-</strong>
+          <span id="exec-kpi-rows" class="kpi-sub">รวมทั้งหมด - รายการ</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">เวลารอคอยเฉลี่ย (นาที)</span>
+          <strong id="exec-kpi-avg" class="kpi-value text-teal">-</strong>
+          <span class="kpi-sub">คำนวณจากรายการที่เวลาปกติ</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">ต่ำสุด / สูงสุด (นาที)</span>
+          <strong id="exec-kpi-minmax" class="kpi-value">-</strong>
+          <span class="kpi-sub">Min / Max Waiting Time</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">รายการเวลาผิดปกติ (NULL / ติดลบ)</span>
+          <strong id="exec-kpi-anomaly" class="kpi-value text-danger">-</strong>
+          <span id="exec-kpi-anomaly-detail" class="kpi-sub">NULL: - | ติดลบ: -</span>
+        </div>
+      </div>
+
+      <!-- Executive Charts Row -->
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-header-compact">
+            <h3>เวลารอคอยเฉลี่ย &amp; สูงสุด แยกตามจุดบริการ (นาที)</h3>
+            <span class="badge badge-neutral">Stage Summary</span>
+          </div>
+          <div id="exec-chart-stage" class="chart-box" aria-label="กราฟเวลารอคอยแยกตามจุดบริการสำหรับผู้บริหาร"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-compact">
+            <h3>จำนวน VN &amp; เวลารอคอยเฉลี่ย แยกตามคลินิก (Top 12)</h3>
+            <span class="badge badge-neutral">Clinic Summary</span>
+          </div>
+          <div id="exec-chart-clinic" class="chart-box" aria-label="กราฟวงกลมคลินิก Top 12 สำหรับผู้บริหาร"></div>
+        </div>
+      </div>
+
+      <!-- Executive Clinic Hourly Density Heatmap (08:00 - 16:00) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="exec-heatmap-caption">Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง (08:00–16:00 น.)</h2>
+            <p id="exec-heatmap-desc" class="card-desc">แสดงจำนวนผู้รับบริการ (VN) ในแต่ละคลินิกแบ่งเป็นรายชั่วโมง เพื่อวิเคราะห์ช่วงเวลาที่คนไข้กระจุกตัว (Peak Hours)</p>
+          </div>
+          <div class="inline-controls">
+            <div class="hm-mode-switch" role="group" aria-label="โหมดการแสดงผล Heatmap ผู้บริหาร">
+              <button type="button" id="btn-exec-hm-standard" class="hm-mode-btn is-active" aria-pressed="true">ปกติ (VN ทั้งหมด)</button>
+              <button type="button" id="btn-exec-hm-bottleneck" class="hm-mode-btn" aria-pressed="false">เจาะลึกคอขวด</button>
+            </div>
+            <div id="exec-hm-threshold-group" class="hm-mode-switch hm-threshold-switch" role="group" aria-label="เกณฑ์เวลารอคอยผู้บริหาร" hidden>
+              <button type="button" id="btn-exec-hm-th30" class="hm-mode-btn is-active" aria-pressed="true">&gt; 30 นาที</button>
+              <button type="button" id="btn-exec-hm-th60" class="hm-mode-btn" aria-pressed="false">&gt; 1 ชม.</button>
+            </div>
+            <select id="exec-heatmap-stage-filter" class="select-input" aria-label="กรอง Heatmap ผู้บริหารตามจุดบริการ">
+              <option value="ALL">ทุกจุดบริการ (รวม)</option>
+              <option value="SCR">SCR - พยาบาลซักประวัติ</option>
+              <option value="PE">PE - พบแพทย์</option>
+              <option value="LAB">LAB - ห้องปฏิบัติการ</option>
+              <option value="XRAY">XRAY - รังสี</option>
+              <option value="DRUG">DRUG - รับยา</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="heatmap-kpi-strip">
+          <div class="heatmap-kpi-item">
+            <span id="exec-hm-peak-hour-label" class="kpi-label">ช่วงเวลาหนาแน่นสูงสุด (Peak Hour)</span>
+            <strong id="exec-hm-peak-hour">-</strong>
+          </div>
+          <div class="heatmap-kpi-item">
+            <span id="exec-hm-peak-clinic-label" class="kpi-label">คลินิกที่หนาแน่นที่สุด</span>
+            <strong id="exec-hm-peak-clinic">-</strong>
+          </div>
+          <div class="heatmap-kpi-item">
+            <span id="exec-hm-peak-cell-label" class="kpi-label">จุดกระจุกตัวสูงสุด (คลินิก × ชม.)</span>
+            <strong id="exec-hm-peak-cell">-</strong>
+          </div>
+        </div>
+
+        <div id="exec-heatmap-legend" class="heatmap-legend" aria-label="ระดับสีความหนาแน่นผู้รับบริการ">
+          <span id="exec-hm-legend-label" class="muted-text">ความหนาแน่น:</span>
+          <span class="hm-leg-chip hm-lvl-0">0</span>
+          <span class="hm-leg-chip hm-lvl-1">น้อย</span>
+          <span class="hm-leg-chip hm-lvl-2">ปานกลาง</span>
+          <span class="hm-leg-chip hm-lvl-3">หนาแน่น</span>
+          <span id="exec-hm-leg-chip-max" class="hm-leg-chip hm-lvl-4">Peak Hour</span>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="exec-heatmap-caption" class="table-wrapper table-wrapper-tall">
+          <table id="exec-clinic-heatmap-table" class="heatmap-table">
+            <caption class="sr-only">Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมงสำหรับผู้บริหาร</caption>
+            <thead>
+              <tr>
+                <th class="hm-clinic-col">Clinic Code</th>
+                <th class="hm-hour-col">08:00</th>
+                <th class="hm-hour-col">09:00</th>
+                <th class="hm-hour-col">10:00</th>
+                <th class="hm-hour-col">11:00</th>
+                <th class="hm-hour-col">12:00</th>
+                <th class="hm-hour-col">13:00</th>
+                <th class="hm-hour-col">14:00</th>
+                <th class="hm-hour-col">15:00</th>
+                <th class="hm-hour-col">16:00</th>
+                <th id="exec-hm-total-col" class="num">รวม VN</th>
+                <th id="exec-hm-avg-col" class="num">เฉลี่ย (น.)</th>
+              </tr>
+            </thead>
+            <tbody id="exec-clinic-heatmap-tbody">
+              <tr><td colspan="12" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+            </tbody>
+            <tfoot id="exec-clinic-heatmap-tfoot"></tfoot>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <footer class="page-footer dashboard-footer">
+      <div class="footer-inner">
+        <span class="footer-tech-chips">
+          <span class="footer-chip">Node.js 20 · Express</span>
+          <span class="footer-chip">MariaDB · mysql2</span>
+          <span class="footer-chip">Docker Compose</span>
+          <span class="footer-chip">Offline-Ready UI</span>
+          <span class="footer-chip">Security Hardened</span>
+        </span>
+        <span class="footer-links">
+          <a href="https://github.com/chaiyonk/MOPH-ERP-Waiting-Time" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        </span>
+      </div>
+    </footer>
+  </div>
+
   <div id="app-shell" class="app-shell" hidden>
     <div id="default-password-banner" class="alert alert-warning default-pw-banner" hidden>
       <strong>คำแนะนำความปลอดภัย:</strong> ระบบกำลังใช้รหัสผ่านเริ่มต้น (<code>admin1234</code>) กรุณาตั้งค่า <code>ADMIN_PASSWORD</code> ใหม่ในไฟล์ <code>docker-compose.yml</code> สำหรับการใช้งานจริง
@@ -250,7 +430,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.4.0</span>
+              <span class="version-pill app-version-pill">v1.5.0</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -370,7 +550,10 @@
               <div class="cli-log-panel">
                 <div class="cli-log-header">
                   <span class="cli-log-title">CLI Log — ดึงข้อมูล (Extract)</span>
-                  <button type="button" id="btn-refresh-extract-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                  <div class="action-group">
+                    <button type="button" id="btn-refresh-extract-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                    <button type="button" class="btn btn-ghost btn-sm cli-log-btn cli-log-clear-btn btn-clear-all-logs">Clear All</button>
+                  </div>
                 </div>
                 <pre id="extract-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)</pre>
               </div>
@@ -411,7 +594,10 @@
               <div class="cli-log-panel">
                 <div class="cli-log-header">
                   <span class="cli-log-title">CLI Log — ส่งข้อมูล MOPH-ERP</span>
-                  <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                  <div class="action-group">
+                    <button type="button" id="btn-refresh-submit-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                    <button type="button" class="btn btn-ghost btn-sm cli-log-btn cli-log-clear-btn btn-clear-all-logs">Clear All</button>
+                  </div>
                 </div>
                 <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
               </div>
@@ -798,7 +984,10 @@
               <div class="cli-log-panel">
                 <div class="cli-log-header">
                   <span class="cli-log-title">CLI Log — Auto-Scheduler Pipeline (Step 1 → Step 2)</span>
-                  <button type="button" id="btn-refresh-scheduler-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                  <div class="action-group">
+                    <button type="button" id="btn-refresh-scheduler-logs" class="btn btn-ghost btn-sm cli-log-btn">รีเฟรช Log</button>
+                    <button type="button" class="btn btn-ghost btn-sm cli-log-btn cli-log-clear-btn btn-clear-all-logs">Clear All</button>
+                  </div>
                 </div>
                 <pre id="scheduler-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)</pre>
               </div>

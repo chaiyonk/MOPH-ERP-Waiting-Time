@@ -25,7 +25,10 @@ const state = {
   rawLimit: 50,
   busyStages: new Set(),
   heatmapMode: 'standard', // 'standard' | 'bottleneck'
-  heatmapThreshold: 30 // 30 | 60 (minutes)
+  heatmapThreshold: 30, // 30 | 60 (minutes)
+  execSummary: null,
+  execHeatmapMode: 'standard',
+  execHeatmapThreshold: 30
 };
 
 // DOM References
@@ -52,6 +55,43 @@ const el = {
   logoutBtnText: document.getElementById('logout-btn-text'),
 
   loginView: document.getElementById('login-view'),
+  executiveView: document.getElementById('executive-view'),
+  btnOpenExecutive: document.getElementById('btn-open-executive'),
+  btnExecBackLogin: document.getElementById('btn-exec-back-login'),
+  btnExecRefresh: document.getElementById('btn-exec-refresh'),
+  btnExecToday: document.getElementById('btn-exec-today'),
+  execDate: document.getElementById('exec-date'),
+  execUpdatedLabel: document.getElementById('exec-updated-label'),
+  execKpiVn: document.getElementById('exec-kpi-vn'),
+  execKpiRows: document.getElementById('exec-kpi-rows'),
+  execKpiAvg: document.getElementById('exec-kpi-avg'),
+  execKpiMinMax: document.getElementById('exec-kpi-minmax'),
+  execKpiAnomaly: document.getElementById('exec-kpi-anomaly'),
+  execKpiAnomalyDetail: document.getElementById('exec-kpi-anomaly-detail'),
+  execChartStage: document.getElementById('exec-chart-stage'),
+  execChartClinic: document.getElementById('exec-chart-clinic'),
+  execHeatmapStageFilter: document.getElementById('exec-heatmap-stage-filter'),
+  execHeatmapDesc: document.getElementById('exec-heatmap-desc'),
+  btnExecHmStandard: document.getElementById('btn-exec-hm-standard'),
+  btnExecHmBottleneck: document.getElementById('btn-exec-hm-bottleneck'),
+  execHmThresholdGroup: document.getElementById('exec-hm-threshold-group'),
+  btnExecHmTh30: document.getElementById('btn-exec-hm-th30'),
+  btnExecHmTh60: document.getElementById('btn-exec-hm-th60'),
+  execHmPeakHourLabel: document.getElementById('exec-hm-peak-hour-label'),
+  execHmPeakClinicLabel: document.getElementById('exec-hm-peak-clinic-label'),
+  execHmPeakCellLabel: document.getElementById('exec-hm-peak-cell-label'),
+  execHmPeakHour: document.getElementById('exec-hm-peak-hour'),
+  execHmPeakClinic: document.getElementById('exec-hm-peak-clinic'),
+  execHmPeakCell: document.getElementById('exec-hm-peak-cell'),
+  execHeatmapLegend: document.getElementById('exec-heatmap-legend'),
+  execHmLegendLabel: document.getElementById('exec-hm-legend-label'),
+  execHmLegChipMax: document.getElementById('exec-hm-leg-chip-max'),
+  execHmTotalCol: document.getElementById('exec-hm-total-col'),
+  execHmAvgCol: document.getElementById('exec-hm-avg-col'),
+  execClinicHeatmapTable: document.getElementById('exec-clinic-heatmap-table'),
+  execClinicHeatmapTbody: document.getElementById('exec-clinic-heatmap-tbody'),
+  execClinicHeatmapTfoot: document.getElementById('exec-clinic-heatmap-tfoot'),
+  clearAllLogBtns: Array.from(document.querySelectorAll('.btn-clear-all-logs')),
   appShell: document.getElementById('app-shell'),
   defaultPasswordBanner: document.getElementById('default-password-banner'),
   loginForm: document.getElementById('login-form'),
@@ -631,9 +671,10 @@ el.btnExtractRange.addEventListener('click', async () => {
 });
 
 /* ==================== CHARTS (OFFLINE SVG) ==================== */
-function renderStageChart(stages) {
+function renderStageChart(stages, targetEl = el.chartStage) {
+  if (!targetEl) return;
   if (!stages || !stages.some((s) => s.total_rows > 0)) {
-    el.chartStage.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลในตาราง visit_timestamp สำหรับวันที่เลือก</div>';
+    targetEl.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลในตาราง visit_timestamp สำหรับวันที่เลือก</div>';
     return;
   }
 
@@ -680,7 +721,7 @@ function renderStageChart(stages) {
     `;
   }).join('');
 
-  el.chartStage.innerHTML = `
+  targetEl.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="กราฟแท่งเวลารอคอยเฉลี่ยและสูงสุดแยกตามจุดบริการ">
       ${gridLines}
       ${bars}
@@ -745,16 +786,17 @@ function describeDonutArc(cx, cy, rOuter, rInner, startAngle, endAngle) {
   ].join(' ');
 }
 
-function renderClinicChart(clinics) {
+function renderClinicChart(clinics, targetEl = el.chartClinic, { interactive = true } = {}) {
+  if (!targetEl) return;
   if (!clinics || clinics.length === 0) {
-    el.chartClinic.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลคลินิกสำหรับวันที่เลือก</div>';
+    targetEl.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลคลินิกสำหรับวันที่เลือก</div>';
     return;
   }
 
   const top = clinics.slice(0, 12);
   const totalVn = top.reduce((sum, c) => sum + (Number(c.distinct_vn) || 0), 0);
   if (totalVn <= 0) {
-    el.chartClinic.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูล VN สำหรับวันที่เลือก</div>';
+    targetEl.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูล VN สำหรับวันที่เลือก</div>';
     return;
   }
 
@@ -803,7 +845,7 @@ function renderClinicChart(clinics) {
     const clinicLabel = c.clinic_label || c.clinic_code;
 
     return `
-      <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(clinicLabel)}">
+      <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="${interactive ? `คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(clinicLabel)}` : `${escapeHtml(clinicLabel)} (${fmtNum(vn)} VN)`}">
         <span class="donut-swatch" style="background:${color}"></span>
         <span class="donut-legend-meta">
           <span class="donut-legend-code">${escapeHtml(clinicLabel)}${warnMark}</span>
@@ -813,7 +855,7 @@ function renderClinicChart(clinics) {
     `;
   }).join('');
 
-  el.chartClinic.innerHTML = `
+  targetEl.innerHTML = `
     <div class="donut-layout">
       <svg viewBox="0 0 200 200" class="donut-svg" role="img" aria-label="กราฟวงกลมจำนวน VN และเวลารอคอยเฉลี่ยแยกตามคลินิก Top 12">
         ${slicesSvg}
@@ -825,17 +867,19 @@ function renderClinicChart(clinics) {
     </div>
   `;
 
-  el.chartClinic.querySelectorAll('[data-clinic]').forEach((node) => {
-    node.addEventListener('click', () => {
-      const clinicCode = node.dataset.clinic;
-      if (!clinicCode) return;
-      el.filterClinic.value = clinicCode;
-      state.rawPage = 1;
-      const rawTab = document.getElementById('tab-raw');
-      if (rawTab) activateMainTab(rawTab);
-      loadRawRecords();
+  if (interactive) {
+    targetEl.querySelectorAll('[data-clinic]').forEach((node) => {
+      node.addEventListener('click', () => {
+        const clinicCode = node.dataset.clinic;
+        if (!clinicCode) return;
+        el.filterClinic.value = clinicCode;
+        state.rawPage = 1;
+        const rawTab = document.getElementById('tab-raw');
+        if (rawTab) activateMainTab(rawTab);
+        loadRawRecords();
+      });
     });
-  });
+  }
 }
 
 const HEATMAP_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16];
@@ -1859,6 +1903,260 @@ el.btnRefreshSubmitLogs.addEventListener('click', () => {
   loadCliLogs('MOPH-SUBMIT', el.submitCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)');
 });
 
+el.clearAllLogBtns.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      await apiFetch('/api/logs', { method: 'DELETE' });
+      if (el.extractCliLog) el.extractCliLog.textContent = 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)';
+      if (el.submitCliLog) el.submitCliLog.textContent = 'ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)';
+      if (el.schedulerCliLog) el.schedulerCliLog.textContent = 'ยังไม่มีรายการ Log (รอถึงเวลาตั้งไว้ หรือกดทดสอบรัน Pipeline...)';
+      showToast('ล้าง CLI Log ทั้งหมดเรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(`ล้าง CLI Log ไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+});
+
+/* ==================== EXECUTIVE PUBLIC DASHBOARD ==================== */
+function renderExecutiveHeatmap() {
+  const summary = state.execSummary;
+  const stageFilter = el.execHeatmapStageFilter?.value || 'ALL';
+  const isBottleneck = state.execHeatmapMode === 'bottleneck';
+  const threshold = state.execHeatmapThreshold;
+  const thLabel = threshold === 60 ? '1 ชม.' : '30 นาที';
+  const thShort = threshold === 60 ? '> 1 ชม.' : '> 30 น.';
+
+  if (el.btnExecHmStandard) {
+    el.btnExecHmStandard.classList.toggle('is-active', !isBottleneck);
+    el.btnExecHmStandard.setAttribute('aria-pressed', String(!isBottleneck));
+  }
+  if (el.btnExecHmBottleneck) {
+    el.btnExecHmBottleneck.classList.toggle('is-active', isBottleneck);
+    el.btnExecHmBottleneck.setAttribute('aria-pressed', String(isBottleneck));
+  }
+  if (el.execHmThresholdGroup) el.execHmThresholdGroup.hidden = !isBottleneck;
+  if (el.btnExecHmTh30) {
+    el.btnExecHmTh30.classList.toggle('is-active', threshold === 30);
+    el.btnExecHmTh30.setAttribute('aria-pressed', String(threshold === 30));
+  }
+  if (el.btnExecHmTh60) {
+    el.btnExecHmTh60.classList.toggle('is-active', threshold === 60);
+    el.btnExecHmTh60.setAttribute('aria-pressed', String(threshold === 60));
+  }
+  if (el.execHeatmapDesc) {
+    el.execHeatmapDesc.textContent = isBottleneck
+      ? `โหมดเจาะลึกคอขวด: แสดงจำนวนเคส (VN) ที่รอคอยเกิน ${thLabel} ในแต่ละคลินิกแยกรายชั่วโมง`
+      : 'แสดงจำนวนผู้รับบริการ (VN) ในแต่ละคลินิกแบ่งเป็นรายชั่วโมง เพื่อวิเคราะห์ช่วงเวลาที่คนไข้กระจุกตัว (Peak Hours)';
+  }
+  if (el.execHmPeakHourLabel) {
+    el.execHmPeakHourLabel.textContent = isBottleneck ? `ช่วงเวลาคอขวดสูงสุด (${thShort})` : 'ช่วงเวลาหนาแน่นสูงสุด (Peak Hour)';
+  }
+  if (el.execHmPeakClinicLabel) {
+    el.execHmPeakClinicLabel.textContent = isBottleneck ? `คลินิกที่มีเคสคอขวดสูงสุด (${thShort})` : 'คลินิกที่หนาแน่นที่สุด';
+  }
+  if (el.execHmPeakCellLabel) {
+    el.execHmPeakCellLabel.textContent = isBottleneck ? 'จุดคอขวดสูงสุด (คลินิก × ชม.)' : 'จุดกระจุกตัวสูงสุด (คลินิก × ชม.)';
+  }
+  if (el.execHmLegendLabel) el.execHmLegendLabel.textContent = isBottleneck ? `ระดับคอขวด (${thShort}):` : 'ความหนาแน่น:';
+  if (el.execHmLegChipMax) el.execHmLegChipMax.textContent = isBottleneck ? 'คอขวดวิกฤต' : 'Peak Hour';
+  if (el.execHmTotalCol) el.execHmTotalCol.textContent = isBottleneck ? `เกิน ${thShort.replace('> ', '')}` : 'รวม VN';
+  if (el.execHmAvgCol) el.execHmAvgCol.textContent = isBottleneck ? 'เฉลี่ยเคสเกิน (น.)' : 'เฉลี่ย (น.)';
+  if (el.execHeatmapLegend) el.execHeatmapLegend.classList.toggle('is-bottleneck', isBottleneck);
+  if (el.execClinicHeatmapTable) el.execClinicHeatmapTable.classList.toggle('is-bottleneck', isBottleneck);
+
+  const rawList =
+    stageFilter === 'ALL'
+      ? summary?.hourlyHeatmap?.all || []
+      : (summary?.hourlyHeatmap?.byStage || []).filter((r) => r.stage_code === stageFilter);
+
+  if (!rawList || rawList.length === 0) {
+    el.execHmPeakHour.textContent = '-';
+    el.execHmPeakClinic.textContent = '-';
+    el.execHmPeakCell.textContent = '-';
+    el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell">ไม่พบข้อมูลช่วงเวลา 08:00–16:00 น. สำหรับวันที่ ${escapeHtml(el.execDate.value || state.today)}</td></tr>`;
+    el.execClinicHeatmapTfoot.innerHTML = '';
+    return;
+  }
+
+  const clinicMap = new Map();
+  const hourTotals = new Map(HEATMAP_HOURS.map((h) => [h, 0]));
+  let maxCellVal = 0;
+  let peakCell = null;
+
+  for (const row of rawList) {
+    const clinic = row.clinic_code;
+    const clinicLabel = row.clinic_label || row.clinic_code;
+    const hr = Number(row.hour_slot);
+    const totalVn = Number(row.distinct_vn) || 0;
+    const metricVn = isBottleneck ? Number(threshold === 60 ? row.over_60_vn : row.over_30_vn) || 0 : totalVn;
+    const avg = isBottleneck ? (threshold === 60 ? row.over_60_avg_wait : row.over_30_avg_wait) : row.avg_wait_min;
+
+    if (!clinicMap.has(clinic)) {
+      clinicMap.set(clinic, { clinic_code: clinic, clinic_label: clinicLabel, hours: new Map(), totalVal: 0, totalAllVn: 0, weightedWait: 0, waitVnCount: 0 });
+    }
+    const entry = clinicMap.get(clinic);
+    entry.hours.set(hr, { vn: metricVn, totalVn, avg });
+    entry.totalVal += metricVn;
+    entry.totalAllVn += totalVn;
+    if (avg !== null && avg !== undefined && metricVn > 0) {
+      entry.weightedWait += Number(avg) * metricVn;
+      entry.waitVnCount += metricVn;
+    }
+    if (hourTotals.has(hr)) hourTotals.set(hr, hourTotals.get(hr) + metricVn);
+    if (metricVn > maxCellVal) {
+      maxCellVal = metricVn;
+      peakCell = { clinicLabel, hr, vn: metricVn };
+    }
+  }
+
+  const clinicsSorted = Array.from(clinicMap.values())
+    .filter((c) => (!isBottleneck || c.totalVal > 0))
+    .sort((a, b) => b.totalVal - a.totalVal || a.clinic_code.localeCompare(b.clinic_code));
+
+  if (clinicsSorted.length === 0) {
+    el.execHmPeakHour.textContent = 'ไม่พบเคสคอขวด (0 VN)';
+    el.execHmPeakClinic.textContent = '-';
+    el.execHmPeakCell.textContent = '-';
+    el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell">ไม่พบเคสที่รอคอยเกิน ${escapeHtml(thLabel)} ในช่วงเวลา 08:00–16:00 น.</td></tr>`;
+    el.execClinicHeatmapTfoot.innerHTML = '';
+    return;
+  }
+
+  let peakHourSlot = null;
+  let peakHourVn = 0;
+  for (const [hr, cnt] of hourTotals.entries()) {
+    if (cnt > peakHourVn) {
+      peakHourVn = cnt;
+      peakHourSlot = hr;
+    }
+  }
+
+  const topClinic = clinicsSorted[0];
+  el.execHmPeakHour.textContent = peakHourSlot !== null ? `${String(peakHourSlot).padStart(2, '0')}:00–${String(peakHourSlot).padStart(2, '0')}:59 น. (${fmtNum(peakHourVn)} VN)` : '-';
+  el.execHmPeakClinic.textContent = topClinic
+    ? isBottleneck
+      ? `${topClinic.clinic_label} (${fmtNum(topClinic.totalVal)} / ${fmtNum(topClinic.totalAllVn)} VN)`
+      : `${topClinic.clinic_label} (${fmtNum(topClinic.totalVal)} VN)`
+    : '-';
+  el.execHmPeakCell.textContent = peakCell ? `${peakCell.clinicLabel} ช่วง ${String(peakCell.hr).padStart(2, '0')}:00 น. (${fmtNum(peakCell.vn)} VN)` : '-';
+
+  el.execClinicHeatmapTbody.innerHTML = clinicsSorted.map((c) => {
+    const avgWait = c.waitVnCount > 0 ? c.weightedWait / c.waitVnCount : null;
+    const cellsHtml = HEATMAP_HOURS.map((hr) => {
+      const cell = c.hours.get(hr);
+      const vn = cell?.vn || 0;
+      const lvl = getHeatmapLevel(vn, maxCellVal);
+      const avgText = cell?.avg !== null && cell?.avg !== undefined ? `${fmtNum(cell.avg, 1)} นาที` : '-';
+      const title = `${c.clinic_label} | ${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 น. | ${fmtNum(vn)} VN | เฉลี่ย ${avgText}`;
+      return `<td class="hm-cell hm-lvl-${lvl}" data-label="${String(hr).padStart(2, '0')}:00" title="${escapeHtml(title)}">${vn > 0 ? fmtNum(vn) : '-'}</td>`;
+    }).join('');
+    return `
+      <tr>
+        <td class="hm-clinic-cell" data-label="Clinic" title="${escapeHtml(c.clinic_label)}">${escapeHtml(c.clinic_label)}</td>
+        ${cellsHtml}
+        <td class="num" data-label="รวม"><strong>${fmtNum(c.totalVal)}</strong></td>
+        <td class="num" data-label="เฉลี่ย">${avgWait !== null ? fmtNum(avgWait, 1) : '-'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const grandTotalVn = clinicsSorted.reduce((s, c) => s + c.totalVal, 0);
+  const footCells = HEATMAP_HOURS.map((hr) => {
+    const cnt = hourTotals.get(hr) || 0;
+    const isPeak = hr === peakHourSlot && cnt > 0;
+    return `<td>${isPeak ? `🔥 ${fmtNum(cnt)}` : fmtNum(cnt)}</td>`;
+  }).join('');
+
+  el.execClinicHeatmapTfoot.innerHTML = `
+    <tr>
+      <td class="hm-clinic-cell">${isBottleneck ? `รวมเคสเกิน ${escapeHtml(thLabel)}` : 'รวมรายชั่วโมง'}</td>
+      ${footCells}
+      <td class="num">${fmtNum(grandTotalVn)}</td>
+      <td class="num">-</td>
+    </tr>
+  `;
+}
+
+async function loadExecutiveDashboard(dateStr = null) {
+  const targetDate = dateStr || el.execDate.value || state.today;
+  if (el.execDate) el.execDate.value = targetDate;
+  if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = 'กำลังโหลดข้อมูล...';
+
+  try {
+    const res = await fetch(`/api/public/executive?date=${encodeURIComponent(targetDate)}`);
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || `HTTP ${res.status}`);
+    }
+    const data = payload.data;
+    state.execSummary = data;
+
+    el.execKpiVn.textContent = fmtNum(data.overall.distinct_vn);
+    el.execKpiRows.textContent = `รวมทั้งหมด ${fmtNum(data.overall.total_rows)} รายการ`;
+    el.execKpiAvg.textContent = data.overall.avg_wait_min !== null ? fmtNum(data.overall.avg_wait_min, 2) : '-';
+    el.execKpiMinMax.textContent = data.overall.min_wait_min !== null
+      ? `${fmtNum(data.overall.min_wait_min, 1)} / ${fmtNum(data.overall.max_wait_min, 1)}`
+      : '-';
+    el.execKpiAnomaly.textContent = fmtNum(data.overall.anomaly_count);
+    el.execKpiAnomalyDetail.textContent = `NULL: ${fmtNum(data.overall.null_time_count)} | ติดลบ: ${fmtNum(data.overall.negative_time_count)}`;
+
+    renderStageChart(data.stages, el.execChartStage);
+    renderClinicChart(data.clinics, el.execChartClinic, { interactive: false });
+    renderExecutiveHeatmap();
+    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `อัปเดตข้อมูลล่าสุด: ${fmtDateTime(new Date().toISOString())}`;
+  } catch (err) {
+    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `โหลดข้อมูลไม่สำเร็จ: ${err.message}`;
+    el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+function showExecutiveView() {
+  el.loginView.hidden = true;
+  el.appShell.hidden = true;
+  el.executiveView.hidden = false;
+  loadExecutiveDashboard(el.execDate.value || state.today);
+}
+
+if (el.btnOpenExecutive) el.btnOpenExecutive.addEventListener('click', showExecutiveView);
+if (el.btnExecBackLogin) el.btnExecBackLogin.addEventListener('click', showLoginView);
+if (el.btnExecRefresh) el.btnExecRefresh.addEventListener('click', () => loadExecutiveDashboard());
+if (el.execDate) el.execDate.addEventListener('change', () => loadExecutiveDashboard(el.execDate.value));
+if (el.btnExecToday) {
+  el.btnExecToday.addEventListener('click', () => {
+    if (!state.today) return;
+    el.execDate.value = state.today;
+    loadExecutiveDashboard(state.today);
+  });
+}
+if (el.execHeatmapStageFilter) el.execHeatmapStageFilter.addEventListener('change', renderExecutiveHeatmap);
+if (el.btnExecHmStandard) {
+  el.btnExecHmStandard.addEventListener('click', () => {
+    state.execHeatmapMode = 'standard';
+    renderExecutiveHeatmap();
+  });
+}
+if (el.btnExecHmBottleneck) {
+  el.btnExecHmBottleneck.addEventListener('click', () => {
+    state.execHeatmapMode = 'bottleneck';
+    renderExecutiveHeatmap();
+  });
+}
+if (el.btnExecHmTh30) {
+  el.btnExecHmTh30.addEventListener('click', () => {
+    state.execHeatmapThreshold = 30;
+    renderExecutiveHeatmap();
+  });
+}
+if (el.btnExecHmTh60) {
+  el.btnExecHmTh60.addEventListener('click', () => {
+    state.execHeatmapThreshold = 60;
+    renderExecutiveHeatmap();
+  });
+}
+
 /* ==================== GLOBAL DATE RANGE & INIT ==================== */
 function syncSharedDateRange(changedField = null) {
   let start = el.rangeStartDate.value;
@@ -2177,6 +2475,7 @@ if (el.resetPwForm) {
 /* ==================== AUTH ==================== */
 function showLoginView() {
   el.appShell.hidden = true;
+  if (el.executiveView) el.executiveView.hidden = true;
   el.loginView.hidden = false;
   el.loginError.hidden = true;
   el.loginUsername.value = '';
@@ -2188,6 +2487,7 @@ function showDashboardView(usingDefaultPassword = false, username = '', role = '
   state.currentUsername = username || '';
   state.userRole = role === 'admin' ? 'admin' : 'user';
   el.loginView.hidden = true;
+  if (el.executiveView) el.executiveView.hidden = true;
   el.appShell.hidden = false;
   el.btnLogout.hidden = !state.authEnabled;
   if (el.tabUsers) {
@@ -2286,6 +2586,7 @@ async function init() {
   state.endDate = state.date;
   el.rangeStartDate.value = state.date;
   el.rangeEndDate.value = state.date;
+  if (el.execDate) el.execDate.value = state.date;
   if (el.rangeDaysBadge) el.rangeDaysBadge.textContent = '1 วัน';
 
   try {

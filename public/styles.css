@@ -1228,6 +1228,24 @@ td.num {
   color: #ffffff;
 }
 
+.cli-log-clear-btn {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+
+.cli-log-clear-btn:hover:not(:disabled) {
+  background: #7f1d1d;
+  color: #ffffff;
+}
+
+.exec-open-btn {
+  margin-left: 6px;
+}
+
+.executive-shell[hidden] {
+  display: none;
+}
+
 .cli-log-body {
   margin: 0;
   padding: 10px 12px;

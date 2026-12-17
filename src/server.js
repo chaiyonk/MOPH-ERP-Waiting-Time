@@ -20,7 +20,8 @@ const {
   buildCorsOptions
 } = require('./middleware/security');
 const { closePool } = require('./db/poolManager');
-const { getTodayBangkok } = require('./utils/validators');
+const { getTodayBangkok, isValidDate } = require('./utils/validators');
+const { getDashboardSummary } = require('./services/dashboardService');
 const { getMophConfig } = require('./services/mophService');
 const { startScheduler, stopScheduler } = require('./services/schedulerService');
 const logger = require('./utils/logger');
@@ -56,6 +57,32 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Public read-only Executive Dashboard summary (aggregate metrics only — no patient VN/PII)
+app.get('/api/public/executive', apiRateLimiter, async (req, res) => {
+  const dateStr = req.query.date || getTodayBangkok();
+  if (!isValidDate(dateStr)) {
+    return res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' });
+  }
+  try {
+    const summary = await getDashboardSummary(dateStr);
+    return res.json({
+      ok: true,
+      data: {
+        date: summary.date,
+        overall: summary.overall,
+        stages: summary.stages,
+        clinics: summary.clinics,
+        hourlyHeatmap: summary.hourlyHeatmap
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถโหลดข้อมูลสรุปสำหรับผู้บริหารได้'
+    });
+  }
+});
+
 // Auth endpoints
 app.use('/api/auth', authRoutes);
 
@@ -66,6 +93,16 @@ app.get('/api/logs', apiRateLimiter, requireAuth, (req, res) => {
   res.json({
     ok: true,
     data: logger.getRecentLogs(tag, limit)
+  });
+});
+
+app.delete('/api/logs', apiRateLimiter, requireAuth, (req, res) => {
+  const tag = req.query.tag ? String(req.query.tag).trim().toUpperCase() : null;
+  const cleared = logger.clearLogs(tag);
+  res.json({
+    ok: true,
+    cleared,
+    message: tag ? `ล้าง CLI Log (${tag}) เรียบร้อยแล้ว` : 'ล้าง CLI Log ทั้งหมดเรียบร้อยแล้ว'
   });
 });
 
