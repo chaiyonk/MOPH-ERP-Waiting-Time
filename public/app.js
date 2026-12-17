@@ -2545,7 +2545,7 @@ el.loginForm.addEventListener('submit', async (e) => {
 el.btnLogout.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   el.btnLogout.hidden = true;
-  showLoginView();
+  showExecutiveView();
 });
 
 async function loadAllInitialData() {
@@ -2593,12 +2593,13 @@ async function init() {
     const authStatus = await fetch('/api/auth/status').then((r) => r.json());
     state.authEnabled = Boolean(authStatus.authEnabled);
     if (authStatus.authEnabled && !authStatus.authenticated) {
-      showLoginView();
+      showExecutiveView();
       return;
     }
     showDashboardView(Boolean(authStatus.usingDefaultPassword), authStatus.username || '', authStatus.role || 'user');
   } catch {
-    showDashboardView(false);
+    showExecutiveView();
+    return;
   }
 
   await loadAllInitialData();
