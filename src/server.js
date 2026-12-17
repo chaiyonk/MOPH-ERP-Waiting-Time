@@ -20,7 +20,7 @@ const {
   buildCorsOptions
 } = require('./middleware/security');
 const { closePool } = require('./db/poolManager');
-const { getTodayBangkok, isValidDate } = require('./utils/validators');
+const { getTodayBangkok, isValidDate, expandDateRange } = require('./utils/validators');
 const { getDashboardSummary } = require('./services/dashboardService');
 const { getMophConfig } = require('./services/mophService');
 const { startScheduler, stopScheduler } = require('./services/schedulerService');
@@ -59,16 +59,23 @@ app.get('/api/health', (_req, res) => {
 
 // Public read-only Executive Dashboard summary (aggregate metrics only — no patient VN/PII)
 app.get('/api/public/executive', apiRateLimiter, async (req, res) => {
-  const dateStr = req.query.date || getTodayBangkok();
-  if (!isValidDate(dateStr)) {
-    return res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' });
+  const today = getTodayBangkok();
+  const startDate = req.query.startDate || req.query.date || today;
+  const endDate = req.query.endDate || req.query.date || startDate;
+
+  const check = expandDateRange(startDate, endDate);
+  if (!check.valid) {
+    return res.status(400).json({ ok: false, error: check.error });
   }
   try {
-    const summary = await getDashboardSummary(dateStr);
+    const summary = await getDashboardSummary(startDate, endDate);
     return res.json({
       ok: true,
       data: {
         date: summary.date,
+        startDate: summary.startDate,
+        endDate: summary.endDate,
+        totalDays: check.dates.length,
         overall: summary.overall,
         stages: summary.stages,
         clinics: summary.clinics,

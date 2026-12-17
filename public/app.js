@@ -59,8 +59,11 @@ const el = {
   btnOpenExecutive: document.getElementById('btn-open-executive'),
   btnExecBackLogin: document.getElementById('btn-exec-back-login'),
   btnExecRefresh: document.getElementById('btn-exec-refresh'),
+  btnExecSearch: document.getElementById('btn-exec-search'),
   btnExecToday: document.getElementById('btn-exec-today'),
-  execDate: document.getElementById('exec-date'),
+  execStartDate: document.getElementById('exec-start-date'),
+  execEndDate: document.getElementById('exec-end-date'),
+  execRangeBadge: document.getElementById('exec-range-badge'),
   execUpdatedLabel: document.getElementById('exec-updated-label'),
   execKpiVn: document.getElementById('exec-kpi-vn'),
   execKpiRows: document.getElementById('exec-kpi-rows'),
@@ -1976,7 +1979,7 @@ function renderExecutiveHeatmap() {
     el.execHmPeakHour.textContent = '-';
     el.execHmPeakClinic.textContent = '-';
     el.execHmPeakCell.textContent = '-';
-    el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell">ไม่พบข้อมูลช่วงเวลา 08:00–16:00 น. สำหรับวันที่ ${escapeHtml(el.execDate.value || state.today)}</td></tr>`;
+    el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell">ไม่พบข้อมูลช่วงเวลา 08:00–16:00 น. สำหรับช่วงวันที่ที่เลือก</td></tr>`;
     el.execClinicHeatmapTfoot.innerHTML = '';
     return;
   }
@@ -2080,13 +2083,35 @@ function renderExecutiveHeatmap() {
   `;
 }
 
-async function loadExecutiveDashboard(dateStr = null) {
-  const targetDate = dateStr || el.execDate.value || state.today;
-  if (el.execDate) el.execDate.value = targetDate;
+function syncExecDateRange(changedField = null) {
+  let start = el.execStartDate?.value || state.today;
+  let end = el.execEndDate?.value || start;
+  if (start > end) {
+    if (changedField === 'start') {
+      end = start;
+      if (el.execEndDate) el.execEndDate.value = end;
+    } else {
+      start = end;
+      if (el.execStartDate) el.execStartDate.value = start;
+    }
+  }
+  const dayDiff = Math.floor((new Date(end) - new Date(start)) / 86400000) + 1;
+  if (el.execRangeBadge) {
+    el.execRangeBadge.textContent = `${dayDiff} วัน`;
+    el.execRangeBadge.className = `badge ${dayDiff > 1 ? 'badge-warning' : 'badge-info'}`;
+  }
+  return { start, end, dayDiff };
+}
+
+async function loadExecutiveDashboard(startOverride = null, endOverride = null) {
+  if (startOverride && el.execStartDate) el.execStartDate.value = startOverride;
+  if (endOverride && el.execEndDate) el.execEndDate.value = endOverride;
+  const { start, end } = syncExecDateRange();
   if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = 'กำลังโหลดข้อมูล...';
 
   try {
-    const res = await fetch(`/api/public/executive?date=${encodeURIComponent(targetDate)}`);
+    const params = new URLSearchParams({ startDate: start, endDate: end });
+    const res = await fetch(`/api/public/executive?${params.toString()}`);
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
       throw new Error(payload.error || `HTTP ${res.status}`);
@@ -2106,7 +2131,8 @@ async function loadExecutiveDashboard(dateStr = null) {
     renderStageChart(data.stages, el.execChartStage);
     renderClinicChart(data.clinics, el.execChartClinic, { interactive: false });
     renderExecutiveHeatmap();
-    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `อัปเดตข้อมูลล่าสุด: ${fmtDateTime(new Date().toISOString())}`;
+    const rangeLabel = start === end ? start : `${start} ถึง ${end} (${data.totalDays || 1} วัน)`;
+    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `ข้อมูลช่วง ${rangeLabel} · อัปเดต: ${fmtDateTime(new Date().toISOString())}`;
   } catch (err) {
     if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `โหลดข้อมูลไม่สำเร็จ: ${err.message}`;
     el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;
@@ -2117,18 +2143,29 @@ function showExecutiveView() {
   el.loginView.hidden = true;
   el.appShell.hidden = true;
   el.executiveView.hidden = false;
-  loadExecutiveDashboard(el.execDate.value || state.today);
+  loadExecutiveDashboard(el.execStartDate?.value || state.today, el.execEndDate?.value || state.today);
 }
 
 if (el.btnOpenExecutive) el.btnOpenExecutive.addEventListener('click', showExecutiveView);
 if (el.btnExecBackLogin) el.btnExecBackLogin.addEventListener('click', showLoginView);
 if (el.btnExecRefresh) el.btnExecRefresh.addEventListener('click', () => loadExecutiveDashboard());
-if (el.execDate) el.execDate.addEventListener('change', () => loadExecutiveDashboard(el.execDate.value));
+if (el.btnExecSearch) el.btnExecSearch.addEventListener('click', () => loadExecutiveDashboard());
+if (el.execStartDate) {
+  el.execStartDate.addEventListener('change', () => {
+    syncExecDateRange('start');
+    loadExecutiveDashboard();
+  });
+}
+if (el.execEndDate) {
+  el.execEndDate.addEventListener('change', () => {
+    syncExecDateRange('end');
+    loadExecutiveDashboard();
+  });
+}
 if (el.btnExecToday) {
   el.btnExecToday.addEventListener('click', () => {
     if (!state.today) return;
-    el.execDate.value = state.today;
-    loadExecutiveDashboard(state.today);
+    loadExecutiveDashboard(state.today, state.today);
   });
 }
 if (el.execHeatmapStageFilter) el.execHeatmapStageFilter.addEventListener('change', renderExecutiveHeatmap);
@@ -2586,7 +2623,9 @@ async function init() {
   state.endDate = state.date;
   el.rangeStartDate.value = state.date;
   el.rangeEndDate.value = state.date;
-  if (el.execDate) el.execDate.value = state.date;
+  if (el.execStartDate) el.execStartDate.value = state.date;
+  if (el.execEndDate) el.execEndDate.value = state.date;
+  if (el.execRangeBadge) el.execRangeBadge.textContent = '1 วัน';
   if (el.rangeDaysBadge) el.rangeDaysBadge.textContent = '1 วัน';
 
   try {

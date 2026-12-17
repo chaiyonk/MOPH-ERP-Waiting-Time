@@ -16,8 +16,13 @@ function roundOrNull(val) {
   return Math.round(Number(val) * 100) / 100;
 }
 
-async function getDashboardSummary(dateStr) {
+async function getDashboardSummary(startDate, endDate = startDate) {
   const pool = getPool();
+  const isRange = Boolean(endDate && endDate !== startDate);
+  const dateWhere = isRange
+    ? 'DATE(COALESCE(d_update, time_start)) BETWEEN ? AND ?'
+    : DATE_FILTER;
+  const dateParams = isRange ? [startDate, endDate] : [startDate];
 
   const [overallRows] = await pool.query(
     `SELECT
@@ -30,8 +35,8 @@ async function getDashboardSummary(dateStr) {
        SUM(CASE WHEN time_start IS NULL OR time_end IS NULL THEN 1 ELSE 0 END) AS null_time_count,
        SUM(CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) < 0 THEN 1 ELSE 0 END) AS negative_time_count
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}`,
-    [dateStr]
+     WHERE ${dateWhere}`,
+    dateParams
   );
 
   const [stageRows] = await pool.query(
@@ -45,9 +50,9 @@ async function getDashboardSummary(dateStr) {
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count,
        MAX(d_update) AS last_update
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}
+     WHERE ${dateWhere}
      GROUP BY stage_code`,
-    [dateStr]
+    dateParams
   );
 
   const [clinicRows] = await pool.query(
@@ -60,10 +65,10 @@ async function getDashboardSummary(dateStr) {
        MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}
+     WHERE ${dateWhere}
      GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ')
      ORDER BY distinct_vn DESC, clinic_code ASC`,
-    [dateStr]
+    dateParams
   );
 
   const [clinicStageRows] = await pool.query(
@@ -77,10 +82,10 @@ async function getDashboardSummary(dateStr) {
        MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}
+     WHERE ${dateWhere}
      GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'), stage_code
      ORDER BY clinic_code ASC, stage_code ASC`,
-    [dateStr]
+    dateParams
   );
 
   const [hourlyRows] = await pool.query(
@@ -95,14 +100,14 @@ async function getDashboardSummary(dateStr) {
        AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
        AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}
+     WHERE ${dateWhere}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
      GROUP BY
        COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
        stage_code,
        HOUR(COALESCE(time_start, d_update))
      ORDER BY clinic_code ASC, hour_slot ASC`,
-    [dateStr]
+    dateParams
   );
 
   const [hourlyAllStagesRows] = await pool.query(
@@ -116,13 +121,13 @@ async function getDashboardSummary(dateStr) {
        AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
        AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
-     WHERE ${DATE_FILTER}
+     WHERE ${dateWhere}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
      GROUP BY
        COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
        HOUR(COALESCE(time_start, d_update))
      ORDER BY clinic_code ASC, hour_slot ASC`,
-    [dateStr]
+    dateParams
   );
 
   const clinicNameMap = new Map();
@@ -167,7 +172,9 @@ async function getDashboardSummary(dateStr) {
 
   const ov = overallRows[0] || {};
   return {
-    date: dateStr,
+    date: endDate || startDate,
+    startDate,
+    endDate: endDate || startDate,
     overall: {
       total_rows: Number(ov.total_rows || 0),
       distinct_vn: Number(ov.distinct_vn || 0),
