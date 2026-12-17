@@ -846,7 +846,7 @@ function renderClinicChart(clinics, targetEl = el.chartClinic, { interactive = t
 
     return `
       <button type="button" class="donut-legend-item" data-clinic="${escapeHtml(c.clinic_code)}" title="${interactive ? `คลิกเพื่อกรองตารางข้อมูลดิบเป็นคลินิก ${escapeHtml(clinicLabel)}` : `${escapeHtml(clinicLabel)} (${fmtNum(vn)} VN)`}">
-        <span class="donut-swatch" style="background:${color}"></span>
+        <span class="donut-swatch donut-swatch-${idx % DONUT_COLORS.length}"></span>
         <span class="donut-legend-meta">
           <span class="donut-legend-code">${escapeHtml(clinicLabel)}${warnMark}</span>
           <span class="donut-legend-val">${fmtNum(vn)} VN (${pct}%) · ${avgText}</span>

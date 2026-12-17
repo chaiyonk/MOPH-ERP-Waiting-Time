@@ -685,6 +685,19 @@ input[type="checkbox"][switch]:disabled {
   flex: none;
 }
 
+.donut-swatch-0 { background: #0d7a6f; }
+.donut-swatch-1 { background: #1d63b8; }
+.donut-swatch-2 { background: #2563eb; }
+.donut-swatch-3 { background: #0891b2; }
+.donut-swatch-4 { background: #7c3aed; }
+.donut-swatch-5 { background: #db2777; }
+.donut-swatch-6 { background: #ea580c; }
+.donut-swatch-7 { background: #d97706; }
+.donut-swatch-8 { background: #16a34a; }
+.donut-swatch-9 { background: #4f46e5; }
+.donut-swatch-10 { background: #0284c7; }
+.donut-swatch-11 { background: #64748b; }
+
 .donut-legend-meta {
   display: flex;
   flex-direction: column;
