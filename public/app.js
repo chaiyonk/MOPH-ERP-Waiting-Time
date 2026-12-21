@@ -237,6 +237,7 @@ const el = {
   submitTargetUrl: document.getElementById('submit-target-url'),
   submitAnomalyWarning: document.getElementById('submit-anomaly-warning'),
   submitStageSummary: document.getElementById('submit-stage-summary'),
+  submitErrorBanner: document.getElementById('submit-error-banner'),
   submitLatestResult: document.getElementById('submit-latest-result'),
   submitResStatus: document.getElementById('submit-res-status'),
   submitResDuration: document.getElementById('submit-res-duration'),
@@ -1933,8 +1934,28 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
         d.failedCount === 0
           ? `สำเร็จ ${d.successCount}/${d.totalDays} วัน`
           : `สำเร็จ ${d.successCount} / พลาด ${d.failedCount} วัน`;
-      el.submitResStatus.className = `badge ${d.failedCount === 0 ? 'badge-success' : 'badge-warning'}`;
+      el.submitResStatus.className = `badge ${d.failedCount === 0 ? 'badge-success' : 'badge-danger'}`;
       el.submitResDuration.textContent = `${fmtNum(d.durationMs)} ms`;
+
+      const failedDays = (d.results || []).filter((r) => !r.ok);
+      if (el.submitErrorBanner) {
+        if (failedDays.length > 0) {
+          const firstErr = failedDays[0];
+          const errMsg = firstErr.errorMessage || `HTTP ${firstErr.httpStatus || 'ERR'}`;
+          const hintHtml = firstErr.errorHint
+            ? `<div class="muted-text" style-hint="1"><strong>คำแนะนำ:</strong> ${escapeHtml(firstErr.errorHint)}</div>`
+            : '';
+          el.submitErrorBanner.innerHTML = `
+            <strong>สาเหตุที่ส่งไม่สำเร็จ (${escapeHtml(firstErr.date)}):</strong>
+            <code>${escapeHtml(errMsg)}</code>
+            ${hintHtml}
+          `;
+          el.submitErrorBanner.hidden = false;
+        } else {
+          el.submitErrorBanner.hidden = true;
+        }
+      }
+
       el.submitResBody.textContent = JSON.stringify(
         {
           startDate: d.startDate,
@@ -1947,7 +1968,8 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
             httpStatus: r.httpStatus,
             ok: r.ok,
             durationMs: r.durationMs,
-            error: r.errorMessage || undefined
+            error: r.errorMessage || undefined,
+            hint: r.errorHint || undefined
           }))
         },
         null,
@@ -1957,10 +1979,8 @@ el.btnSubmitMophRange.addEventListener('click', async () => {
       if (d.failedCount === 0) {
         showToast(`ส่งข้อมูล ${rangeText} เข้า MOPH-ERP สำเร็จ`);
       } else {
-        showToast(
-          `ส่งข้อมูลช่วงวันที่เสร็จสิ้นบางส่วน: สำเร็จ ${d.successCount} วัน, พลาด ${d.failedCount} วัน`,
-          'warning'
-        );
+        const firstMsg = failedDays[0]?.errorMessage || 'กรุณาตรวจสอบรายละเอียดด้านล่าง';
+        showToast(`ส่งข้อมูลไม่สำเร็จ (${d.failedCount}/${d.totalDays} วัน): ${firstMsg}`, 'error');
       }
       await loadSubmitHistory();
     } else {
@@ -1990,11 +2010,13 @@ async function loadSubmitHistory() {
     }
 
     el.historyTbody.innerHTML = list.map((item) => {
-      const respStr =
-        typeof item.responseBody === 'string'
+      const respStr = item.errorMessage
+        ? item.errorMessage
+        : typeof item.responseBody === 'string'
           ? item.responseBody
           : JSON.stringify(item.responseBody);
       const shortResp = respStr.length > 140 ? `${respStr.slice(0, 140)}…` : respStr;
+      const respClass = item.ok ? '' : 'text-danger';
 
       return `
         <tr>
@@ -2007,7 +2029,7 @@ async function loadSubmitHistory() {
             </span>
           </td>
           <td data-label="เวลาที่ใช้ (ms)" class="num">${fmtNum(item.durationMs)}</td>
-          <td data-label="ผลลัพธ์" title="${escapeHtml(respStr)}"><code>${escapeHtml(shortResp || '-')}</code></td>
+          <td data-label="ผลลัพธ์" title="${escapeHtml(item.errorHint ? `${respStr} — ${item.errorHint}` : respStr)}"><code class="${respClass}">${escapeHtml(shortResp || '-')}</code></td>
         </tr>
       `;
     }).join('');

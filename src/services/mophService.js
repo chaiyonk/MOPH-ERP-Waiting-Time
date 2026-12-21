@@ -104,6 +104,37 @@ function buildTargetUrl(dateStr, cfg = null) {
   return `${active.baseUrl}${resolvedPath}`;
 }
 
+function extractUpstreamError(responseBody, httpStatus) {
+  if (responseBody && typeof responseBody === 'object') {
+    const msg =
+      responseBody.error ||
+      responseBody.message ||
+      responseBody.detail ||
+      responseBody.msg ||
+      (typeof responseBody.data === 'string' ? responseBody.data : null);
+    if (msg) return String(msg);
+  }
+  if (typeof responseBody === 'string' && responseBody.trim()) {
+    return responseBody.trim().slice(0, 300);
+  }
+  return httpStatus ? `HTTP ${httpStatus}` : 'ไม่สามารถเชื่อมต่อ Service ปลายทางได้';
+}
+
+function diagnoseMophError(errorText) {
+  const txt = String(errorText || '');
+  if (!txt) return null;
+  if (/nrefer|get token|no token|token|unauthorized/i.test(txt)) {
+    return 'ไม่ได้รับ Token จาก MOPH nrefer service — กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต/VPN, สิทธิ์ Token/Secret หรือสถานะระบบ MOPH nrefer บนเครื่อง Auto-Submit';
+  }
+  if (/chunk\s+\d+|cannot read properties of null/i.test(txt)) {
+    return 'API ปลายทาง MOPH-ERP ส่งกลับ Error ระหว่างส่งข้อมูลบาง chunk — กรุณาตรวจสอบแถวซ้ำ/ข้อมูลผิดรูปแบบใน visit_timestamp หรือสถานะระบบปลายทาง';
+  }
+  if (/econnrefused|etimedout|หมดเวลา|fetch failed/i.test(txt)) {
+    return 'ไม่สามารถเชื่อมต่อเครื่อง Auto-Submit Service ได้ — กรุณาตรวจสอบว่า Service ปลายทางทำงานอยู่และพอร์ตเปิดรับการเชื่อมต่อ';
+  }
+  return null;
+}
+
 async function submitToMophErp(dateStr) {
   const cfg = loadMophConfig();
   const targetUrl = buildTargetUrl(dateStr, cfg);
@@ -158,6 +189,10 @@ async function submitToMophErp(dateStr) {
     } catch {
       responseBody = rawText;
     }
+    if (!ok || (responseBody && typeof responseBody === 'object' && responseBody.success === false)) {
+      ok = false;
+      errorMessage = extractUpstreamError(responseBody, httpStatus);
+    }
   } catch (err) {
     errorMessage = err.name === 'AbortError'
       ? `หมดเวลาการเชื่อมต่อ (${cfg.timeoutMs} ms)`
@@ -167,6 +202,7 @@ async function submitToMophErp(dateStr) {
     clearTimeout(timeout);
   }
 
+  const errorHint = ok ? null : diagnoseMophError(errorMessage);
   const durationMs = Date.now() - started;
   if (ok) {
     logger.info('MOPH-SUBMIT', 'OK', {
@@ -181,6 +217,7 @@ async function submitToMophErp(dateStr) {
       status: httpStatus,
       durationMs,
       error: errorMessage || `HTTP ${httpStatus}`,
+      hint: errorHint || undefined,
       response: responseBody
     });
   }
@@ -195,6 +232,7 @@ async function submitToMophErp(dateStr) {
     recordCount,
     anomalyCount,
     errorMessage,
+    errorHint,
     responseBody,
     submittedAt: new Date().toISOString()
   };
