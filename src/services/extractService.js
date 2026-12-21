@@ -1,5 +1,5 @@
 const { getPool } = require('../db/poolManager');
-const { loadQueries } = require('../config/store');
+const { loadQueries, loadExtractConfig } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
 const { validateSafeSelectSql, countPlaceholders, expandDateRange } = require('../utils/validators');
 const logger = require('../utils/logger');
@@ -283,14 +283,96 @@ async function clearStage(stageCode, dateStr) {
   }
 }
 
-async function extractAll(dateStr) {
+async function pruneIncompleteScrDrug(dateStr) {
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+
+  try {
+    await conn.beginTransaction();
+
+    const [vnRows] = await conn.query(
+      `SELECT
+         vn,
+         SUM(CASE WHEN UPPER(stage_code) = 'SCR' THEN 1 ELSE 0 END) AS has_scr,
+         SUM(CASE WHEN UPPER(stage_code) = 'DRUG' THEN 1 ELSE 0 END) AS has_drug
+       FROM visit_timestamp
+       WHERE DATE(COALESCE(d_update, time_start)) = ?
+       GROUP BY vn`,
+      [dateStr]
+    );
+
+    const incompleteVns = [];
+    let completeVnCount = 0;
+
+    for (const r of vnRows) {
+      if (Number(r.has_scr) > 0 && Number(r.has_drug) > 0) {
+        completeVnCount += 1;
+      } else {
+        incompleteVns.push(r.vn);
+      }
+    }
+
+    let removedRows = 0;
+    for (let i = 0; i < incompleteVns.length; i += CHUNK_SIZE) {
+      const chunk = incompleteVns.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const [delRes] = await conn.query(
+        `DELETE FROM visit_timestamp
+         WHERE DATE(COALESCE(d_update, time_start)) = ?
+           AND vn IN (${placeholders})`,
+        [dateStr, ...chunk]
+      );
+      removedRows += delRes.affectedRows || 0;
+    }
+
+    await conn.commit();
+
+    const durationMs = Date.now() - started;
+    logger.info('EXTRACT-FILTER', 'SCR_TO_DRUG_ONLY', {
+      date: dateStr,
+      completeVns: completeVnCount,
+      removedVns: incompleteVns.length,
+      removedRows,
+      durationMs
+    });
+
+    return {
+      date: dateStr,
+      completeVns: completeVnCount,
+      removedVns: incompleteVns.length,
+      removedRows,
+      durationMs
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    logger.error('EXTRACT-FILTER', 'FAILED', {
+      date: dateStr,
+      error: err.message
+    });
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function extractAll(dateStr, options = {}) {
   const started = Date.now();
   const results = [];
   let totalInserted = 0;
   let totalUpdated = 0;
   let failedCount = 0;
+  const savedCfg = loadExtractConfig();
+  const completeOnly =
+    typeof options.completeScrToDrugOnly === 'boolean'
+      ? options.completeScrToDrugOnly
+      : savedCfg.completeScrToDrugOnly;
 
-  logger.info('EXTRACT-ALL', 'START', { date: dateStr, stages: STAGE_ORDER.join(',') });
+  logger.info('EXTRACT-ALL', 'START', {
+    date: dateStr,
+    stages: STAGE_ORDER.join(','),
+    completeScrToDrugOnly: completeOnly
+  });
 
   for (const stage of STAGE_ORDER) {
     try {
@@ -309,12 +391,21 @@ async function extractAll(dateStr) {
     }
   }
 
+  let prunedRows = 0;
+  let prunedVns = 0;
+  if (completeOnly && failedCount < STAGE_ORDER.length) {
+    const prune = await pruneIncompleteScrDrug(dateStr);
+    prunedRows = prune.removedRows;
+    prunedVns = prune.removedVns;
+  }
+
   const durationMs = Date.now() - started;
   const logFn = failedCount > 0 ? logger.warn : logger.info;
   logFn('EXTRACT-ALL', 'DONE', {
     date: dateStr,
     totalInserted,
     totalUpdated,
+    prunedRows,
     failedCount,
     durationMs
   });
@@ -323,14 +414,17 @@ async function extractAll(dateStr) {
     date: dateStr,
     totalInserted,
     totalUpdated,
-    totalDeleted: 0,
+    totalDeleted: prunedRows,
+    prunedRows,
+    prunedVns,
+    completeScrToDrugOnly: completeOnly,
     failedCount,
     durationMs,
     results
   };
 }
 
-async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
+async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, options = {}) {
   const expanded = expandDateRange(startDate, endDate);
   if (!expanded.valid) {
     const err = new Error(expanded.error);
@@ -339,9 +433,17 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
   }
 
   const targetStages = Array.isArray(stages) && stages.length > 0 ? stages : STAGE_ORDER;
+  const savedCfg = loadExtractConfig();
+  const completeOnly =
+    typeof options.completeScrToDrugOnly === 'boolean'
+      ? options.completeScrToDrugOnly
+      : savedCfg.completeScrToDrugOnly;
+
   const started = Date.now();
   let totalInserted = 0;
   let totalUpdated = 0;
+  let totalPrunedRows = 0;
+  let totalPrunedVns = 0;
   let failedCount = 0;
   const days = [];
 
@@ -349,7 +451,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     startDate,
     endDate,
     days: expanded.dates.length,
-    stages: targetStages.join(',')
+    stages: targetStages.join(','),
+    completeScrToDrugOnly: completeOnly
   });
 
   for (let i = 0; i < expanded.dates.length; i++) {
@@ -357,6 +460,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     const dayStarted = Date.now();
     let dayInserted = 0;
     let dayUpdated = 0;
+    let dayPrunedRows = 0;
+    let dayPrunedVns = 0;
     let dayFailed = 0;
     const stageResults = [];
 
@@ -377,8 +482,26 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
       }
     }
 
+    if (completeOnly && dayFailed < targetStages.length) {
+      try {
+        const prune = await pruneIncompleteScrDrug(dateStr);
+        dayPrunedRows = prune.removedRows;
+        dayPrunedVns = prune.removedVns;
+      } catch (err) {
+        dayFailed += 1;
+        stageResults.push({
+          ok: false,
+          stage_code: 'FILTER_SCR_DRUG',
+          date: dateStr,
+          error: err.message
+        });
+      }
+    }
+
     totalInserted += dayInserted;
     totalUpdated += dayUpdated;
+    totalPrunedRows += dayPrunedRows;
+    totalPrunedVns += dayPrunedVns;
     failedCount += dayFailed;
 
     logger.info('EXTRACT-RANGE', 'DAY_DONE', {
@@ -386,6 +509,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
       date: dateStr,
       inserted: dayInserted,
       updated: dayUpdated,
+      prunedRows: dayPrunedRows,
       failed: dayFailed,
       durationMs: Date.now() - dayStarted
     });
@@ -394,7 +518,9 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
       date: dateStr,
       insertedRows: dayInserted,
       updatedRows: dayUpdated,
-      deletedRows: 0,
+      deletedRows: dayPrunedRows,
+      prunedRows: dayPrunedRows,
+      prunedVns: dayPrunedVns,
       failedCount: dayFailed,
       results: stageResults
     });
@@ -408,6 +534,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     days: expanded.dates.length,
     totalInserted,
     totalUpdated,
+    totalPrunedRows,
     failedCount,
     durationMs
   });
@@ -417,9 +544,12 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER) {
     endDate,
     totalDays: expanded.dates.length,
     stages: targetStages,
+    completeScrToDrugOnly: completeOnly,
     totalInserted,
     totalUpdated,
-    totalDeleted: 0,
+    totalDeleted: totalPrunedRows,
+    totalPrunedRows,
+    totalPrunedVns,
     failedCount,
     durationMs,
     days

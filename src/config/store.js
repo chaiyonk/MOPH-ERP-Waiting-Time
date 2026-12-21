@@ -10,6 +10,7 @@ const HISTORY_FILE = path.join(DATA_DIR, 'submit-history.json');
 const MOPH_CONFIG_FILE = path.join(DATA_DIR, 'moph-config.json');
 const SCHEDULER_CONFIG_FILE = path.join(DATA_DIR, 'scheduler-config.json');
 const SCHEDULER_HISTORY_FILE = path.join(DATA_DIR, 'scheduler-history.json');
+const EXTRACT_CONFIG_FILE = path.join(DATA_DIR, 'extract-config.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const AUTO_SECRET_FILE = path.join(DATA_DIR, '.secret.key');
 
@@ -330,6 +331,23 @@ function saveUsers(users) {
   return loadUsers();
 }
 
+function loadExtractConfig() {
+  const saved = readJsonSafe(EXTRACT_CONFIG_FILE, null);
+  return {
+    completeScrToDrugOnly: Boolean(saved?.completeScrToDrugOnly),
+    updatedAt: saved?.updatedAt || null
+  };
+}
+
+function saveExtractConfig(config) {
+  const toStore = {
+    completeScrToDrugOnly: Boolean(config?.completeScrToDrugOnly),
+    updatedAt: new Date().toISOString()
+  };
+  writeJsonAtomic(EXTRACT_CONFIG_FILE, toStore);
+  return loadExtractConfig();
+}
+
 module.exports = {
   DATA_DIR,
   getSecretKey,
@@ -349,6 +367,8 @@ module.exports = {
   saveSchedulerConfig,
   loadSchedulerHistory,
   appendSchedulerHistory,
+  loadExtractConfig,
+  saveExtractConfig,
   hashPassword,
   verifyPassword,
   loadUsers,

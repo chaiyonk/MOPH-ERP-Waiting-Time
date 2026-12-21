@@ -1,6 +1,7 @@
 const express = require('express');
 const { extractStage, clearStage, extractAll, extractDateRange } = require('../services/extractService');
 const { isValidDate, getTodayBangkok, normalizeStage, expandDateRange } = require('../utils/validators');
+const { loadExtractConfig, saveExtractConfig } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
 
 const router = express.Router();
@@ -32,6 +33,28 @@ function createStageExtractHandler(stageCode) {
   };
 }
 
+// Get/Update extract options (e.g. completeScrToDrugOnly switch)
+router.get('/options', (_req, res) => {
+  res.json({
+    ok: true,
+    data: loadExtractConfig()
+  });
+});
+
+router.put('/options', (req, res) => {
+  const { completeScrToDrugOnly } = req.body || {};
+  const saved = saveExtractConfig({
+    completeScrToDrugOnly: Boolean(completeScrToDrugOnly)
+  });
+  return res.json({
+    ok: true,
+    message: saved.completeScrToDrugOnly
+      ? 'เปิดโหมดดึงและส่งเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG แล้ว'
+      : 'ปิดโหมดกรอง SCR–DRUG (ดึงข้อมูลทั้งหมดตามปกติ)',
+    data: saved
+  });
+});
+
 // Explicit per-service extract routes
 router.post('/scr', createStageExtractHandler('SCR'));
 router.post('/pe', createStageExtractHandler('PE'));
@@ -46,7 +69,11 @@ router.post('/all', async (req, res) => {
     return res.status(400).json({ ok: false, error: dt.error });
   }
   try {
-    const result = await extractAll(dt.date);
+    const completeScrToDrugOnly =
+      typeof req.body?.completeScrToDrugOnly === 'boolean'
+        ? req.body.completeScrToDrugOnly
+        : undefined;
+    const result = await extractAll(dt.date, { completeScrToDrugOnly });
     return res.json({ ok: result.failedCount === 0, data: result });
   } catch (err) {
     return res.status(500).json({
@@ -58,7 +85,7 @@ router.post('/all', async (req, res) => {
 
 // Run extraction across a date range (YYYY-MM-DD .. YYYY-MM-DD)
 router.post('/range', async (req, res) => {
-  const { startDate, endDate, stages } = req.body || {};
+  const { startDate, endDate, stages, completeScrToDrugOnly } = req.body || {};
   const check = expandDateRange(startDate, endDate);
   if (!check.valid) {
     return res.status(400).json({ ok: false, error: check.error });
@@ -74,7 +101,8 @@ router.post('/range', async (req, res) => {
   }
 
   try {
-    const result = await extractDateRange(startDate, endDate, targetStages);
+    const opts = typeof completeScrToDrugOnly === 'boolean' ? { completeScrToDrugOnly } : {};
+    const result = await extractDateRange(startDate, endDate, targetStages, opts);
     return res.json({ ok: result.failedCount === 0, data: result });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

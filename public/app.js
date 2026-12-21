@@ -28,7 +28,8 @@ const state = {
   heatmapThreshold: 30, // 30 | 60 (minutes)
   execSummary: null,
   execHeatmapMode: 'standard',
-  execHeatmapThreshold: 30
+  execHeatmapThreshold: 30,
+  completeScrToDrugOnly: false
 };
 
 // DOM References
@@ -125,6 +126,9 @@ const el = {
   btnConfirmResetPw: document.getElementById('btn-confirm-reset-pw'),
 
   stageSwitchesGrid: document.getElementById('stage-switches-grid'),
+  extractCompleteBar: document.getElementById('extract-complete-bar'),
+  switchCompleteScrDrug: document.getElementById('switch-complete-scr-drug'),
+  badgeCompleteScrDrug: document.getElementById('badge-complete-scr-drug'),
   btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
   rangeStageSelect: document.getElementById('range-stage-select'),
   btnExtractRange: document.getElementById('btn-extract-range'),
@@ -629,9 +633,11 @@ el.btnExtractRange.addEventListener('click', async () => {
   const stageLabel = selectedStage === 'ALL' ? 'ทุกจุดบริการ (SCR–DRUG)' : selectedStage;
 
   const rangeText = startDate === endDate ? `วันที่ ${startDate}` : `วันที่ ${startDate} ถึง ${endDate} (รวม ${dayDiff} วัน)`;
+  const completeOnly = Boolean(state.completeScrToDrugOnly);
+  const filterNote = completeOnly ? ' (กรองเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG)' : '';
   const ok = await confirmAction(
     `ยืนยันดึงข้อมูลช่วงวันที่ (${dayDiff} วัน)?`,
-    `ระบบจะดึงข้อมูล ${stageLabel} ${rangeText} ลงตาราง visit_timestamp`
+    `ระบบจะดึงข้อมูล ${stageLabel} ${rangeText}${filterNote} ลงตาราง visit_timestamp`
   );
   if (!ok) return;
 
@@ -649,16 +655,19 @@ el.btnExtractRange.addEventListener('click', async () => {
   try {
     const { data } = await apiFetch('/api/extract/range', {
       method: 'POST',
-      body: JSON.stringify({ startDate, endDate, stages })
+      body: JSON.stringify({ startDate, endDate, stages, completeScrToDrugOnly: completeOnly })
     });
+    const prunedText = data.completeScrToDrugOnly
+      ? `, ตัดไม่ครบ SCR–DRUG ออก ${fmtNum(data.totalPrunedRows || 0)} แถว`
+      : '';
     if (data.failedCount > 0) {
       showToast(
-        `ดึงช่วงวันที่เสร็จสิ้นบางส่วน (${data.totalDays} วัน): เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (ล้มเหลว ${data.failedCount})`,
+        `ดึงช่วงวันที่เสร็จสิ้นบางส่วน (${data.totalDays} วัน): เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว${prunedText} (ล้มเหลว ${data.failedCount})`,
         'warning'
       );
     } else {
       showToast(
-        `ดึงข้อมูล ${rangeText} สำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว (${fmtNum(data.durationMs)} ms)`
+        `ดึงข้อมูล ${rangeText} สำเร็จ: เพิ่มใหม่ ${fmtNum(data.totalInserted)}, อัปเดต ${fmtNum(data.totalUpdated || 0)} แถว${prunedText} (${fmtNum(data.durationMs)} ms)`
       );
     }
   } catch (err) {
@@ -1414,6 +1423,57 @@ el.btnResetSql.addEventListener('click', async () => {
     showToast(`กู้คืน SQL ไม่สำเร็จ: ${err.message}`, 'error');
   }
 });
+
+/* ==================== EXTRACT OPTIONS (SCR-DRUG COMPLETE FILTER) ==================== */
+if (!SUPPORTS_NATIVE_SWITCH && el.switchCompleteScrDrug) {
+  el.switchCompleteScrDrug.classList.add('switch-fallback');
+  el.switchCompleteScrDrug.setAttribute('role', 'switch');
+}
+
+function renderExtractOptions(enabled) {
+  state.completeScrToDrugOnly = Boolean(enabled);
+  if (el.switchCompleteScrDrug) {
+    el.switchCompleteScrDrug.checked = state.completeScrToDrugOnly;
+  }
+  if (el.extractCompleteBar) {
+    el.extractCompleteBar.classList.toggle('is-active', state.completeScrToDrugOnly);
+  }
+  if (el.badgeCompleteScrDrug) {
+    el.badgeCompleteScrDrug.textContent = state.completeScrToDrugOnly
+      ? 'เปิดอยู่ (เฉพาะครบ SCR + DRUG)'
+      : 'ปิดอยู่ (ดึงทุก VN)';
+    el.badgeCompleteScrDrug.className = `badge ${state.completeScrToDrugOnly ? 'badge-success' : 'badge-neutral'}`;
+  }
+}
+
+async function loadExtractOptions() {
+  try {
+    const { data } = await apiFetch('/api/extract/options');
+    renderExtractOptions(Boolean(data?.completeScrToDrugOnly));
+  } catch {
+    // Ignore if unavailable before auth
+  }
+}
+
+if (el.switchCompleteScrDrug) {
+  el.switchCompleteScrDrug.addEventListener('change', async () => {
+    const wantOn = el.switchCompleteScrDrug.checked;
+    el.switchCompleteScrDrug.disabled = true;
+    try {
+      const res = await apiFetch('/api/extract/options', {
+        method: 'PUT',
+        body: JSON.stringify({ completeScrToDrugOnly: wantOn })
+      });
+      renderExtractOptions(Boolean(res.data?.completeScrToDrugOnly));
+      showToast(res.message || 'บันทึกการตั้งค่าการกรองเรียบร้อยแล้ว');
+    } catch (err) {
+      renderExtractOptions(!wantOn);
+      showToast(`บันทึกการตั้งค่าไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.switchCompleteScrDrug.disabled = false;
+    }
+  });
+}
 
 /* ==================== AUTO-SCHEDULER ==================== */
 let schedulerLiveTimer = null;
@@ -2590,6 +2650,7 @@ async function loadAllInitialData() {
     loadQueries(),
     loadDbConfig(),
     loadMophConfig(),
+    loadExtractOptions(),
     loadSchedulerStatus(),
     checkSystemVersion(true),
     checkDbHealthSilent(),
