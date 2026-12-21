@@ -1,5 +1,5 @@
 const express = require('express');
-const { getDashboardSummary, getRawRecords } = require('../services/dashboardService');
+const { getDashboardSummary, getRawRecords, deleteAnomalyRecordsByIds } = require('../services/dashboardService');
 const { isValidDate, getTodayBangkok, normalizeStage } = require('../utils/validators');
 
 const router = express.Router();
@@ -49,6 +49,22 @@ router.get('/raw', async (req, res) => {
       ok: false,
       error: err.message || 'ไม่สามารถโหลดข้อมูลดิบได้',
       code: err.code || null
+    });
+  }
+});
+
+router.post('/raw/delete-anomalies', async (req, res) => {
+  try {
+    const result = await deleteAnomalyRecordsByIds(req.body?.ids);
+    return res.json({
+      ok: true,
+      message: `ลบรายการเวลาผิดปกติแล้ว ${result.deletedRows} รายการ`,
+      data: result
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถลบรายการเวลาผิดปกติได้'
     });
   }
 });

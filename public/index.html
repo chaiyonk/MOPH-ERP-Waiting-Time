@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.7.0</span>
+          <span class="version-pill app-version-pill">v1.8.0</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
           <button type="button" id="btn-open-executive" class="btn btn-primary btn-sm exec-open-btn" title="ดูภาพรวม Heatmap และกราฟเวลารอคอยสำหรับผู้บริหารโดยไม่ต้องเข้าสู่ระบบ">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
@@ -250,7 +250,7 @@
           <div>
             <div class="header-title-line">
               <h1>Dashboard สำหรับผู้บริหาร (Executive View)</h1>
-              <span class="version-pill app-version-pill">v1.7.0</span>
+              <span class="version-pill app-version-pill">v1.8.0</span>
               <span class="badge badge-info">Read-Only · Aggregate Only</span>
             </div>
             <p class="subtitle">ภาพรวมระยะเวลารอคอยและ Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง รอบเช้า (08:00–16:00 น.)</p>
@@ -451,7 +451,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.7.0</span>
+              <span class="version-pill app-version-pill">v1.8.0</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -806,6 +806,9 @@
                     <span>เฉพาะเวลาผิดปกติ</span>
                   </label>
                   <input type="search" id="filter-search" class="text-input search-input" placeholder="ค้นหา VN / Clinic..." aria-label="ค้นหา VN หรือคลินิก">
+                  <button type="button" id="btn-delete-selected-anomalies" class="btn btn-danger-outline btn-sm" disabled>
+                    ลบเวลาผิดปกติที่เลือก (0)
+                  </button>
                 </div>
               </div>
 
@@ -814,6 +817,9 @@
                   <caption class="sr-only">ตารางข้อมูลดิบ visit_timestamp</caption>
                   <thead>
                     <tr>
+                      <th class="col-check">
+                        <input type="checkbox" id="raw-select-all-anomalies" aria-label="เลือกเฉพาะรายการเวลาผิดปกติทั้งหมดในหน้านี้" title="เลือกเฉพาะรายการเวลาผิดปกติทั้งหมดในหน้านี้">
+                      </th>
                       <th>VN</th>
                       <th>Clinic</th>
                       <th>Stage</th>
@@ -825,7 +831,7 @@
                     </tr>
                   </thead>
                   <tbody id="raw-data-tbody">
-                    <tr><td colspan="8" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+                    <tr><td colspan="9" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
                   </tbody>
                 </table>
               </div>

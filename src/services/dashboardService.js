@@ -1,5 +1,6 @@
 const { getPool } = require('../db/poolManager');
 const { STAGE_ORDER, DEFAULT_QUERIES } = require('../config/defaultQueries');
+const logger = require('../utils/logger');
 
 const DATE_FILTER = 'DATE(COALESCE(d_update, time_start)) = ?';
 const ANOMALY_EXPR =
@@ -279,6 +280,7 @@ async function getRawRecords({ dateStr, stage, clinic, anomalyOnly, search, page
 
   const [rows] = await pool.query(
     `SELECT
+       id,
        vn,
        clinic_code,
        stage_code,
@@ -313,7 +315,66 @@ async function getRawRecords({ dateStr, stage, clinic, anomalyOnly, search, page
   };
 }
 
+async function deleteAnomalyRecordsByIds(ids) {
+  const cleanIds = [...new Set(
+    (Array.isArray(ids) ? ids : [])
+      .map((v) => Number(v))
+      .filter((n) => Number.isInteger(n) && n > 0)
+  )];
+
+  if (cleanIds.length === 0) {
+    const err = new Error('กรุณาเลือกรายการเวลาผิดปกติอย่างน้อย 1 รายการ');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (cleanIds.length > 500) {
+    const err = new Error('สามารถลบได้สูงสุดครั้งละ 500 รายการ');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+
+  try {
+    await conn.beginTransaction();
+
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    // Double safety: only delete rows that genuinely satisfy ANOMALY_EXPR (NULL or negative time)
+    const [res] = await conn.query(
+      `DELETE FROM visit_timestamp
+       WHERE id IN (${placeholders})
+         AND ${ANOMALY_EXPR}`,
+      cleanIds
+    );
+
+    await conn.commit();
+
+    const deletedRows = res.affectedRows || 0;
+    const durationMs = Date.now() - started;
+    logger.warn('RAW-CLEANUP', 'DELETE_ANOMALIES', {
+      requested: cleanIds.length,
+      deleted: deletedRows,
+      durationMs
+    });
+
+    return {
+      requestedCount: cleanIds.length,
+      deletedRows,
+      durationMs
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    logger.error('RAW-CLEANUP', 'DELETE_ANOMALIES_FAILED', { error: err.message });
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 module.exports = {
   getDashboardSummary,
-  getRawRecords
+  getRawRecords,
+  deleteAnomalyRecordsByIds
 };

@@ -916,6 +916,21 @@ td.num {
   font-variant-numeric: tabular-nums;
 }
 
+th.col-check,
+td.col-check {
+  width: 40px;
+  text-align: center;
+  padding-inline: 8px;
+}
+
+th.col-check input[type="checkbox"],
+td.col-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--danger);
+  cursor: pointer;
+}
+
 .empty-cell {
   text-align: center;
   padding: 28px 16px;

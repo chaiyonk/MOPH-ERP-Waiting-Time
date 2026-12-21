@@ -29,7 +29,8 @@ const state = {
   execSummary: null,
   execHeatmapMode: 'standard',
   execHeatmapThreshold: 30,
-  completeScrToDrugOnly: false
+  completeScrToDrugOnly: false,
+  selectedAnomalyIds: new Set()
 };
 
 // DOM References
@@ -172,6 +173,8 @@ const el = {
   filterClinic: document.getElementById('filter-clinic'),
   filterAnomaly: document.getElementById('filter-anomaly'),
   filterSearch: document.getElementById('filter-search'),
+  btnDeleteSelectedAnomalies: document.getElementById('btn-delete-selected-anomalies'),
+  rawSelectAllAnomalies: document.getElementById('raw-select-all-anomalies'),
   rawDataTbody: document.getElementById('raw-data-tbody'),
   rawPaginationInfo: document.getElementById('raw-pagination-info'),
   btnPrevPage: document.getElementById('btn-prev-page'),
@@ -1218,6 +1221,27 @@ async function loadDashboard() {
   }
 }
 
+function syncAnomalySelectionUI() {
+  const count = state.selectedAnomalyIds.size;
+  if (el.btnDeleteSelectedAnomalies) {
+    el.btnDeleteSelectedAnomalies.textContent = `ลบเวลาผิดปกติที่เลือก (${fmtNum(count)})`;
+    el.btnDeleteSelectedAnomalies.disabled = count === 0;
+  }
+  if (el.rawSelectAllAnomalies) {
+    const pageCheckboxes = Array.from(el.rawDataTbody.querySelectorAll('.raw-anomaly-checkbox'));
+    if (pageCheckboxes.length === 0) {
+      el.rawSelectAllAnomalies.checked = false;
+      el.rawSelectAllAnomalies.indeterminate = false;
+      el.rawSelectAllAnomalies.disabled = true;
+    } else {
+      el.rawSelectAllAnomalies.disabled = false;
+      const checkedCount = pageCheckboxes.filter((cb) => cb.checked).length;
+      el.rawSelectAllAnomalies.checked = checkedCount === pageCheckboxes.length;
+      el.rawSelectAllAnomalies.indeterminate = checkedCount > 0 && checkedCount < pageCheckboxes.length;
+    }
+  }
+}
+
 async function loadRawRecords() {
   const params = new URLSearchParams({
     date: state.date,
@@ -1232,7 +1256,7 @@ async function loadRawRecords() {
   try {
     const { data } = await apiFetch(`/api/dashboard/raw?${params.toString()}`);
     if (data.rows.length === 0) {
-      el.rawDataTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">ไม่พบรายการข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
+      el.rawDataTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">ไม่พบรายการข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
     } else {
       el.rawDataTbody.innerHTML = data.rows.map((r) => {
         const flagBadge =
@@ -1242,8 +1266,16 @@ async function loadRawRecords() {
               ? '<span class="badge badge-danger">เวลา NULL</span>'
               : '<span class="badge badge-danger">เวลาติดลบ</span>';
 
+        const rowId = Number(r.id);
+        const canSelect = Boolean(r.is_anomaly) && Number.isInteger(rowId) && rowId > 0;
+        const checkedAttr = canSelect && state.selectedAnomalyIds.has(rowId) ? 'checked' : '';
+        const checkCell = canSelect
+          ? `<input type="checkbox" class="raw-anomaly-checkbox" data-id="${rowId}" ${checkedAttr} aria-label="เลือกลบ VN ${escapeHtml(r.vn)}">`
+          : '<span class="muted-text" title="ลบได้เฉพาะรายการเวลาผิดปกติ">—</span>';
+
         return `
           <tr class="${r.is_anomaly ? 'row-anomaly' : ''}">
+            <td data-label="เลือก" class="col-check">${checkCell}</td>
             <td data-label="VN"><code>${escapeHtml(r.vn)}</code></td>
             <td data-label="Clinic">${escapeHtml(r.clinic_code || '-')}</td>
             <td data-label="Stage"><span class="badge badge-info">${escapeHtml(r.stage_code)}</span></td>
@@ -1255,14 +1287,72 @@ async function loadRawRecords() {
           </tr>
         `;
       }).join('');
+
+      el.rawDataTbody.querySelectorAll('.raw-anomaly-checkbox').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const id = Number(cb.dataset.id);
+          if (cb.checked) {
+            state.selectedAnomalyIds.add(id);
+          } else {
+            state.selectedAnomalyIds.delete(id);
+          }
+          syncAnomalySelectionUI();
+        });
+      });
     }
 
+    syncAnomalySelectionUI();
     el.rawPaginationInfo.textContent = `หน้า ${data.page} / ${data.totalPages} (ทั้งหมด ${fmtNum(data.total)} รายการ)`;
     el.btnPrevPage.disabled = data.page <= 1;
     el.btnNextPage.disabled = data.page >= data.totalPages;
   } catch (err) {
-    el.rawDataTbody.innerHTML = `<tr><td colspan="8" class="empty-cell text-danger">เกิดข้อผิดพลาด: ${escapeHtml(err.message)}</td></tr>`;
+    el.rawDataTbody.innerHTML = `<tr><td colspan="9" class="empty-cell text-danger">เกิดข้อผิดพลาด: ${escapeHtml(err.message)}</td></tr>`;
+    syncAnomalySelectionUI();
   }
+}
+
+if (el.rawSelectAllAnomalies) {
+  el.rawSelectAllAnomalies.addEventListener('change', () => {
+    const checkAll = el.rawSelectAllAnomalies.checked;
+    el.rawDataTbody.querySelectorAll('.raw-anomaly-checkbox').forEach((cb) => {
+      cb.checked = checkAll;
+      const id = Number(cb.dataset.id);
+      if (checkAll) {
+        state.selectedAnomalyIds.add(id);
+      } else {
+        state.selectedAnomalyIds.delete(id);
+      }
+    });
+    syncAnomalySelectionUI();
+  });
+}
+
+if (el.btnDeleteSelectedAnomalies) {
+  el.btnDeleteSelectedAnomalies.addEventListener('click', async () => {
+    const ids = Array.from(state.selectedAnomalyIds);
+    if (ids.length === 0) return;
+
+    const ok = await confirmAction(
+      `ยืนยันลบรายการเวลาผิดปกติ ${fmtNum(ids.length)} รายการ?`,
+      'ระบบจะลบเฉพาะแถวที่เลือกและมีเวลาผิดปกติ (NULL หรือติดลบ) ออกจากตาราง visit_timestamp เท่านั้น'
+    );
+    if (!ok) return;
+
+    el.btnDeleteSelectedAnomalies.disabled = true;
+    try {
+      const res = await apiFetch('/api/dashboard/raw/delete-anomalies', {
+        method: 'POST',
+        body: JSON.stringify({ ids })
+      });
+      state.selectedAnomalyIds.clear();
+      showToast(res.message || `ลบรายการเวลาผิดปกติแล้ว ${fmtNum(res.data?.deletedRows || 0)} รายการ`, 'warning');
+      await loadDashboard();
+    } catch (err) {
+      showToast(`ลบรายการไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      syncAnomalySelectionUI();
+    }
+  });
 }
 
 [el.filterStage, el.filterClinic, el.filterAnomaly].forEach((node) => {
@@ -2283,6 +2373,7 @@ function syncSharedDateRange(changedField = null) {
   }
 
   state.rawPage = 1;
+  state.selectedAnomalyIds.clear();
   updateSubmitPreview();
   loadDashboard();
 }
