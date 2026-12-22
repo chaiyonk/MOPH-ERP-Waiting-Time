@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.9.2</span>
+          <span class="version-pill app-version-pill">v1.10.0</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
           <button type="button" id="btn-open-executive" class="btn btn-primary btn-sm exec-open-btn" title="ดูภาพรวม Heatmap และกราฟเวลารอคอยสำหรับผู้บริหารโดยไม่ต้องเข้าสู่ระบบ">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
@@ -250,7 +250,7 @@
           <div>
             <div class="header-title-line">
               <h1>Dashboard สำหรับผู้บริหาร (Executive View)</h1>
-              <span class="version-pill app-version-pill">v1.9.2</span>
+              <span class="version-pill app-version-pill">v1.10.0</span>
               <span class="badge badge-info">Read-Only · Aggregate Only</span>
             </div>
             <p class="subtitle">ภาพรวมระยะเวลารอคอยและ Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง รอบเช้า (08:00–16:00 น.)</p>
@@ -451,7 +451,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.9.2</span>
+              <span class="version-pill app-version-pill">v1.10.0</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -893,30 +893,56 @@
                 <button type="button" role="tab" class="subtab-btn" data-stage="XRAY" aria-selected="false">XRAY รังสี</button>
                 <button type="button" role="tab" class="subtab-btn" data-stage="DRUG" aria-selected="false">DRUG รับยา</button>
                 <button type="button" role="tab" class="subtab-btn" data-stage="ER_TRIAGE" aria-selected="false">ER_TRIAGE อัปเดต Triage (ก่อนดึง)</button>
+                <button type="button" role="tab" class="subtab-btn" data-stage="CLINIC_FILTER" aria-selected="false">เลือกคลินิก (SCR–ER–Triage)</button>
               </div>
 
-              <div class="query-meta-bar">
-                <span id="query-stage-desc" class="muted-text">-</span>
-                <span id="query-updated-at" class="muted-text"></span>
-              </div>
-
-              <label for="sql-editor-textarea" class="sr-only">SQL Query Editor</label>
-              <div class="sql-editor-shell">
-                <div id="sql-line-numbers" class="sql-line-numbers" aria-hidden="true">1</div>
-                <textarea id="sql-editor-textarea" class="sql-editor" rows="12" spellcheck="false" wrap="off" placeholder="SELECT ..."></textarea>
-              </div>
-
-              <div class="editor-actions">
-                <div class="action-group">
-                  <button type="button" id="btn-format-sql" class="btn btn-secondary">จัดรูปแบบ SQL</button>
-                  <button type="button" id="btn-preview-sql" class="btn btn-secondary">Preview (LIMIT 10)</button>
-                  <button type="button" id="btn-save-sql" class="btn btn-primary">Save Query</button>
+              <div id="query-sql-editor-view">
+                <div class="query-meta-bar">
+                  <span id="query-stage-desc" class="muted-text">-</span>
+                  <span id="query-updated-at" class="muted-text"></span>
                 </div>
-                <button type="button" id="btn-reset-sql" class="btn btn-danger-outline">Reset Default</button>
+
+                <label for="sql-editor-textarea" class="sr-only">SQL Query Editor</label>
+                <div class="sql-editor-shell">
+                  <div id="sql-line-numbers" class="sql-line-numbers" aria-hidden="true">1</div>
+                  <textarea id="sql-editor-textarea" class="sql-editor" rows="12" spellcheck="false" wrap="off" placeholder="SELECT ..."></textarea>
+                </div>
+
+                <div class="editor-actions">
+                  <div class="action-group">
+                    <button type="button" id="btn-format-sql" class="btn btn-secondary">จัดรูปแบบ SQL</button>
+                    <button type="button" id="btn-preview-sql" class="btn btn-secondary">Preview (LIMIT 10)</button>
+                    <button type="button" id="btn-save-sql" class="btn btn-primary">Save Query</button>
+                  </div>
+                  <button type="button" id="btn-reset-sql" class="btn btn-danger-outline">Reset Default</button>
+                </div>
+              </div>
+
+              <div id="query-clinic-filter-view" class="clinic-filter-view" hidden>
+                <div class="query-meta-bar">
+                  <span class="muted-text">ดึงรายชื่อคลินิกจาก <code>SELECT cln, namecln FROM cln</code> — หากไม่เลือกคลินิกใดเลย ระบบจะดึงข้อมูล<strong>ทุกคลินิก</strong>ตามปกติ (มีผลกับ SCR, PE, LAB, XRAY, DRUG และ ER_TRIAGE)</span>
+                  <span id="clinic-filter-updated-at" class="muted-text"></span>
+                </div>
+
+                <div class="clinic-filter-toolbar">
+                  <input type="search" id="clinic-filter-search" class="text-input clinic-search-input" placeholder="ค้นหารหัสคลินิก หรือชื่อคลินิก...">
+                  <div class="action-group">
+                    <button type="button" id="btn-clinic-select-visible" class="btn btn-secondary btn-sm">เลือกทั้งหมดที่แสดง</button>
+                    <button type="button" id="btn-clinic-clear-all" class="btn btn-secondary btn-sm">ล้างทั้งหมด (ทุกคลินิก)</button>
+                    <button type="button" id="btn-clinic-reload" class="btn btn-ghost btn-sm">โหลดรายชื่อคลินิกใหม่</button>
+                    <button type="button" id="btn-clinic-save" class="btn btn-primary btn-sm">บันทึกการเลือกคลินิก</button>
+                  </div>
+                </div>
+
+                <div id="clinic-filter-error" class="alert alert-danger" hidden></div>
+
+                <div id="clinic-picker-grid" class="clinic-picker-grid" role="group" aria-label="รายการคลินิกสำหรับดึงข้อมูล">
+                  <div class="empty-cell">กำลังโหลดรายชื่อคลินิก...</div>
+                </div>
               </div>
             </div>
 
-            <div class="card">
+            <div id="query-preview-card" class="card">
               <div class="card-header-compact">
                 <h3 id="preview-table-caption">ผลลัพธ์การทดสอบ Preview (LIMIT 10)</h3>
                 <span id="preview-meta" class="muted-text">กดปุ่ม Preview เพื่อทดสอบ Query ด้วยวันที่ที่เลือก</span>

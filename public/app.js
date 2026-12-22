@@ -30,7 +30,11 @@ const state = {
   execHeatmapMode: 'standard',
   execHeatmapThreshold: 30,
   completeScrToDrugOnly: false,
-  selectedAnomalyIds: new Set()
+  selectedAnomalyIds: new Set(),
+  clinicList: [],
+  selectedClinics: new Set(),
+  clinicsLoaded: false,
+  clinicFilterUpdatedAt: null
 };
 
 // DOM References
@@ -184,6 +188,17 @@ const el = {
   queryCustomBadge: document.getElementById('query-custom-badge'),
   queryStageDesc: document.getElementById('query-stage-desc'),
   queryUpdatedAt: document.getElementById('query-updated-at'),
+  querySqlEditorView: document.getElementById('query-sql-editor-view'),
+  queryClinicFilterView: document.getElementById('query-clinic-filter-view'),
+  queryPreviewCard: document.getElementById('query-preview-card'),
+  clinicFilterSearch: document.getElementById('clinic-filter-search'),
+  clinicFilterUpdatedAt: document.getElementById('clinic-filter-updated-at'),
+  clinicFilterError: document.getElementById('clinic-filter-error'),
+  clinicPickerGrid: document.getElementById('clinic-picker-grid'),
+  btnClinicSelectVisible: document.getElementById('btn-clinic-select-visible'),
+  btnClinicClearAll: document.getElementById('btn-clinic-clear-all'),
+  btnClinicReload: document.getElementById('btn-clinic-reload'),
+  btnClinicSave: document.getElementById('btn-clinic-save'),
   sqlEditor: document.getElementById('sql-editor-textarea'),
   sqlLineNumbers: document.getElementById('sql-line-numbers'),
   btnFormatSql: document.getElementById('btn-format-sql'),
@@ -1576,11 +1591,117 @@ function formatSqlQuery(rawSql) {
   return formatted;
 }
 
+function updateClinicFilterBadge() {
+  const count = state.selectedClinics.size;
+  if (state.activeQueryStage === 'CLINIC_FILTER') {
+    el.queryCustomBadge.textContent = count > 0 ? `เลือก ${fmtNum(count)} คลินิก` : 'ทุกคลินิก (ไม่กรอง)';
+    el.queryCustomBadge.className = `badge ${count > 0 ? 'badge-info' : 'badge-neutral'}`;
+  }
+  if (el.clinicFilterUpdatedAt) {
+    el.clinicFilterUpdatedAt.textContent = state.clinicFilterUpdatedAt
+      ? `บันทึกล่าสุด: ${fmtDateTime(state.clinicFilterUpdatedAt)}`
+      : '';
+  }
+}
+
+function getFilteredClinics() {
+  const keyword = (el.clinicFilterSearch?.value || '').trim().toLowerCase();
+  if (!keyword) return state.clinicList;
+  return state.clinicList.filter(
+    (c) => c.cln.toLowerCase().includes(keyword) || c.namecln.toLowerCase().includes(keyword)
+  );
+}
+
+function renderClinicPicker() {
+  if (!el.clinicPickerGrid) return;
+  const list = getFilteredClinics();
+
+  if (state.clinicList.length === 0) {
+    el.clinicPickerGrid.innerHTML = '<div class="empty-cell">ไม่พบรายชื่อคลินิกในตาราง cln</div>';
+    updateClinicFilterBadge();
+    return;
+  }
+
+  if (list.length === 0) {
+    el.clinicPickerGrid.innerHTML = '<div class="empty-cell">ไม่พบคลินิกที่ตรงกับคำค้นหา</div>';
+    updateClinicFilterBadge();
+    return;
+  }
+
+  el.clinicPickerGrid.innerHTML = list.map((c) => {
+    const checked = state.selectedClinics.has(c.cln);
+    return `
+      <label class="clinic-picker-item ${checked ? 'is-selected' : ''}">
+        <input type="checkbox" class="clinic-picker-checkbox" data-cln="${escapeHtml(c.cln)}" ${checked ? 'checked' : ''}>
+        <span class="clinic-picker-meta">
+          <span class="clinic-picker-code">${escapeHtml(c.cln)}</span>
+          <span class="clinic-picker-name">${escapeHtml(c.namecln || '-')}</span>
+        </span>
+      </label>
+    `;
+  }).join('');
+
+  el.clinicPickerGrid.querySelectorAll('.clinic-picker-checkbox').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const code = cb.dataset.cln;
+      if (!code) return;
+      if (cb.checked) {
+        state.selectedClinics.add(code);
+      } else {
+        state.selectedClinics.delete(code);
+      }
+      cb.closest('.clinic-picker-item')?.classList.toggle('is-selected', cb.checked);
+      updateClinicFilterBadge();
+    });
+  });
+
+  updateClinicFilterBadge();
+}
+
+async function loadClinicFilterList(forceReload = false) {
+  if (state.clinicsLoaded && !forceReload) {
+    renderClinicPicker();
+    return;
+  }
+  if (el.clinicFilterError) el.clinicFilterError.hidden = true;
+  if (el.clinicPickerGrid) {
+    el.clinicPickerGrid.innerHTML = '<div class="empty-cell">กำลังโหลดรายชื่อคลินิกจากตาราง cln...</div>';
+  }
+  try {
+    const { data } = await apiFetch('/api/extract/clinics');
+    state.clinicList = Array.isArray(data?.clinics) ? data.clinics : [];
+    state.selectedClinics = new Set(Array.isArray(data?.selectedClinics) ? data.selectedClinics : []);
+    state.clinicFilterUpdatedAt = data?.updatedAt || null;
+    state.clinicsLoaded = true;
+    renderClinicPicker();
+  } catch (err) {
+    if (el.clinicFilterError) {
+      el.clinicFilterError.textContent = `โหลดรายชื่อคลินิกไม่สำเร็จ: ${err.message}`;
+      el.clinicFilterError.hidden = false;
+    }
+    if (el.clinicPickerGrid) {
+      el.clinicPickerGrid.innerHTML = '<div class="empty-cell text-danger">ไม่สามารถเชื่อมต่อฐานข้อมูลเพื่อดึงตาราง cln ได้</div>';
+    }
+  }
+}
+
 function selectQueryStage(stage) {
   state.activeQueryStage = stage;
   el.subtabBtns.forEach((btn) => {
     btn.setAttribute('aria-selected', String(btn.dataset.stage === stage));
   });
+
+  const isClinicTab = stage === 'CLINIC_FILTER';
+  if (el.querySqlEditorView) el.querySqlEditorView.hidden = isClinicTab;
+  if (el.queryClinicFilterView) el.queryClinicFilterView.hidden = !isClinicTab;
+  if (el.queryPreviewCard) el.queryPreviewCard.hidden = isClinicTab;
+
+  if (isClinicTab) {
+    loadClinicFilterList(false);
+    updateClinicFilterBadge();
+    return;
+  }
+
   const q = state.queries[stage];
   if (!q) return;
 
@@ -1595,6 +1716,49 @@ function selectQueryStage(stage) {
   el.btnPreviewSql.textContent = isUpdateQuery ? 'ทดสอบ UPDATE (Dry-Run)' : 'Preview (LIMIT 10)';
   el.sqlEditor.placeholder = isUpdateQuery ? 'UPDATE ...' : 'SELECT ...';
   syncSqlEditorLayout();
+}
+
+if (el.clinicFilterSearch) {
+  el.clinicFilterSearch.addEventListener('input', renderClinicPicker);
+}
+
+if (el.btnClinicSelectVisible) {
+  el.btnClinicSelectVisible.addEventListener('click', () => {
+    getFilteredClinics().forEach((c) => state.selectedClinics.add(c.cln));
+    renderClinicPicker();
+  });
+}
+
+if (el.btnClinicClearAll) {
+  el.btnClinicClearAll.addEventListener('click', () => {
+    state.selectedClinics.clear();
+    renderClinicPicker();
+  });
+}
+
+if (el.btnClinicReload) {
+  el.btnClinicReload.addEventListener('click', () => loadClinicFilterList(true));
+}
+
+if (el.btnClinicSave) {
+  el.btnClinicSave.addEventListener('click', async () => {
+    el.btnClinicSave.disabled = true;
+    try {
+      const selected = Array.from(state.selectedClinics);
+      const res = await apiFetch('/api/extract/options', {
+        method: 'PUT',
+        body: JSON.stringify({ selectedClinics: selected })
+      });
+      state.selectedClinics = new Set(res.data?.selectedClinics || []);
+      state.clinicFilterUpdatedAt = res.data?.updatedAt || new Date().toISOString();
+      updateClinicFilterBadge();
+      showToast(res.message || 'บันทึกการเลือกคลินิกเรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(`บันทึกการเลือกคลินิกไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.btnClinicSave.disabled = false;
+    }
+  });
 }
 
 el.subtabBtns.forEach((btn) => {

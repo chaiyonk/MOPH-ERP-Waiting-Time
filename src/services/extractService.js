@@ -90,6 +90,42 @@ async function fetchExistingKeys(conn, stageCode, vnList) {
   return existingKeys;
 }
 
+function applyClinicFilterToUpdateSql(cleanSql, dateStr, selectedClinics) {
+  if (!Array.isArray(selectedClinics) || selectedClinics.length === 0) {
+    const placeholderCount = countPlaceholders(cleanSql);
+    return {
+      sql: cleanSql,
+      params: Array(placeholderCount).fill(dateStr),
+      clinicFilterApplied: false
+    };
+  }
+
+  const inPlaceholders = selectedClinics.map(() => '?').join(', ');
+  const clnEqRegex = /\b((?:`?[a-zA-Z0-9_]+`?\.)?`?cln`?)\s*=\s*(?:'[^']*'|"[^"]*"|\d+)/i;
+  const match = clnEqRegex.exec(cleanSql);
+
+  if (match) {
+    const beforeSql = cleanSql.slice(0, match.index);
+    const afterSql = cleanSql.slice(match.index + match[0].length);
+    const beforeCount = countPlaceholders(beforeSql);
+    const afterCount = countPlaceholders(afterSql);
+    const replacedSql = `${beforeSql}${match[1]} IN (${inPlaceholders})${afterSql}`;
+    const params = [
+      ...Array(beforeCount).fill(dateStr),
+      ...selectedClinics,
+      ...Array(afterCount).fill(dateStr)
+    ];
+    return { sql: replacedSql, params, clinicFilterApplied: true };
+  }
+
+  const totalPlaceholders = countPlaceholders(cleanSql);
+  return {
+    sql: `${cleanSql}\n  AND a.cln IN (${inPlaceholders})`,
+    params: [...Array(totalPlaceholders).fill(dateStr), ...selectedClinics],
+    clinicFilterApplied: true
+  };
+}
+
 async function extractStage(stageCode, dateStr) {
   const queries = loadQueries();
   const stageConfig = queries[stageCode];
@@ -102,15 +138,23 @@ async function extractStage(stageCode, dateStr) {
     throw new Error(`SQL ของ ${stageCode} ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
   }
 
+  const extractCfg = loadExtractConfig();
+  const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+  const selectedClinicSet = selectedClinics.length > 0 ? new Set(selectedClinics) : null;
+
   const placeholderCount = countPlaceholders(check.cleanSql);
   const selectParams = Array(placeholderCount).fill(dateStr);
   const pool = getPool();
   const conn = await pool.getConnection();
   const started = Date.now();
-  logger.info('EXTRACT', 'START', { stage: stageCode, date: dateStr });
+  logger.info('EXTRACT', 'START', {
+    stage: stageCode,
+    date: dateStr,
+    clinics: selectedClinicSet ? selectedClinicSet.size : 'ALL'
+  });
 
   try {
-    const { columns, mode, rows: rawRows } = await resolveTargetColumns(conn, check.cleanSql, selectParams);
+    const { columns, mode, rows: rawRowsAll } = await resolveTargetColumns(conn, check.cleanSql, selectParams);
 
     const colLowerSet = new Set(columns.map((c) => c.toLowerCase()));
     const hasUpsertKeys = KEY_COLUMNS.every((k) => colLowerSet.has(k));
@@ -120,12 +164,18 @@ async function extractStage(stageCode, dateStr) {
       );
     }
 
-    // Resolve exact column name casing for key columns
+    // Resolve exact column name casing for key columns & clinic_code
     const colByLower = new Map(columns.map((c) => [c.toLowerCase(), c]));
     const vnCol = colByLower.get('vn');
     const stageCol = colByLower.get('stage_code');
     const dUpdateCol = colByLower.get('d_update');
+    const clinicCol = colByLower.get('clinic_code');
     const updateCols = columns.filter((c) => !KEY_COLUMNS.includes(c.toLowerCase()));
+
+    // Filter by selected clinics if configured
+    const rawRows = selectedClinicSet && clinicCol
+      ? rawRowsAll.filter((row) => selectedClinicSet.has(String(row[clinicCol] ?? '').trim()))
+      : rawRowsAll;
 
     // Deduplicate source rows by (vn, stage_code, d_update), keeping the latest row
     const dedupMap = new Map();
@@ -377,17 +427,26 @@ async function runPreExtractTriageUpdate(dateStr) {
     return { ok: false, date: dateStr, error: check.error, matchedRows: 0, changedRows: 0, durationMs: 0 };
   }
 
-  const placeholderCount = countPlaceholders(check.cleanSql);
-  const params = Array(placeholderCount).fill(dateStr);
+  const extractCfg = loadExtractConfig();
+  const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+  const { sql: finalSql, params, clinicFilterApplied } = applyClinicFilterToUpdateSql(
+    check.cleanSql,
+    dateStr,
+    selectedClinics
+  );
+
   const pool = getPool();
   const conn = await pool.getConnection();
   const started = Date.now();
 
-  logger.info('EXTRACT-TRIAGE', 'ER_TRIAGE_START', { date: dateStr });
+  logger.info('EXTRACT-TRIAGE', 'ER_TRIAGE_START', {
+    date: dateStr,
+    clinics: clinicFilterApplied ? selectedClinics.length : 'DEFAULT'
+  });
 
   try {
     await conn.beginTransaction();
-    const [result] = await conn.query(check.cleanSql, params);
+    const [result] = await conn.query(finalSql, params);
     await conn.commit();
 
     const durationMs = Date.now() - started;
@@ -655,15 +714,20 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
       throw new Error(`SQL ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
     }
 
-    const placeholderCount = countPlaceholders(check.cleanSql);
-    const params = Array(placeholderCount).fill(dateStr);
+    const extractCfg = loadExtractConfig();
+    const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+    const { sql: finalSql, params } = applyClinicFilterToUpdateSql(
+      check.cleanSql,
+      dateStr,
+      selectedClinics
+    );
     const pool = getPool();
     const conn = await pool.getConnection();
     const started = Date.now();
 
     try {
       await conn.beginTransaction();
-      const [result] = await conn.query(check.cleanSql, params);
+      const [result] = await conn.query(finalSql, params);
       await conn.rollback();
 
       const durationMs = Date.now() - started;

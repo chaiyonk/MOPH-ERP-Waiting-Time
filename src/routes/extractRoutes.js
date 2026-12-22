@@ -9,6 +9,8 @@ const {
 const { isValidDate, getTodayBangkok, normalizeStage, expandDateRange } = require('../utils/validators');
 const { loadExtractConfig, saveExtractConfig } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
+const { getPool } = require('../db/poolManager');
+const logger = require('../utils/logger');
 
 const router = express.Router();
 
@@ -40,7 +42,34 @@ function createStageExtractHandler(stageCode) {
   };
 }
 
-// Get/Update extract options (e.g. completeScrToDrugOnly switch)
+// Get clinic list from HIS (SELECT cln, namecln FROM cln) + currently selected clinics
+router.get('/clinics', async (_req, res) => {
+  try {
+    const pool = getPool();
+    const [rows] = await pool.query('SELECT cln, namecln FROM cln ORDER BY cln');
+    const clinics = (rows || []).map((r) => ({
+      cln: String(r.cln ?? '').trim(),
+      namecln: String(r.namecln ?? '').trim()
+    })).filter((r) => r.cln !== '');
+
+    const cfg = loadExtractConfig();
+    return res.json({
+      ok: true,
+      data: {
+        clinics,
+        selectedClinics: cfg.selectedClinics || [],
+        updatedAt: cfg.updatedAt
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: `ไม่สามารถดึงรายชื่อคลินิกจากตาราง cln ได้: ${err.message}`
+    });
+  }
+});
+
+// Get/Update extract options (completeScrToDrugOnly switch + selectedClinics filter)
 router.get('/options', (_req, res) => {
   res.json({
     ok: true,
@@ -49,15 +78,44 @@ router.get('/options', (_req, res) => {
 });
 
 router.put('/options', (req, res) => {
-  const { completeScrToDrugOnly } = req.body || {};
-  const saved = saveExtractConfig({
-    completeScrToDrugOnly: Boolean(completeScrToDrugOnly)
+  const { completeScrToDrugOnly, selectedClinics } = req.body || {};
+  const payload = {};
+
+  if (typeof completeScrToDrugOnly === 'boolean') {
+    payload.completeScrToDrugOnly = completeScrToDrugOnly;
+  }
+
+  if (selectedClinics !== undefined) {
+    if (!Array.isArray(selectedClinics)) {
+      return res.status(400).json({ ok: false, error: 'selectedClinics ต้องเป็นรายการ Array' });
+    }
+    if (selectedClinics.length > 500) {
+      return res.status(400).json({ ok: false, error: 'เลือกคลินิกได้สูงสุด 500 รายการ' });
+    }
+    payload.selectedClinics = selectedClinics.map((c) => String(c ?? '').trim()).filter(Boolean);
+  }
+
+  const saved = saveExtractConfig(payload);
+
+  logger.info('EXTRACT-CONFIG', 'UPDATED', {
+    completeScrToDrugOnly: saved.completeScrToDrugOnly,
+    selectedClinicsCount: saved.selectedClinics.length
   });
+
+  let message = 'บันทึกการตั้งค่าการดึงข้อมูลเรียบร้อยแล้ว';
+  if (selectedClinics !== undefined && completeScrToDrugOnly === undefined) {
+    message = saved.selectedClinics.length > 0
+      ? `บันทึกการเลือกคลินิกสำหรับดึงข้อมูลเรียบร้อยแล้ว (${saved.selectedClinics.length} คลินิก)`
+      : 'ล้างการกรองคลินิกเรียบร้อยแล้ว (ดึงข้อมูลทุกคลินิก)';
+  } else if (typeof completeScrToDrugOnly === 'boolean' && selectedClinics === undefined) {
+    message = saved.completeScrToDrugOnly
+      ? 'เปิดโหมดดึงและส่งเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG แล้ว'
+      : 'ปิดโหมดกรอง SCR–DRUG (ดึงข้อมูลทั้งหมดตามปกติ)';
+  }
+
   return res.json({
     ok: true,
-    message: saved.completeScrToDrugOnly
-      ? 'เปิดโหมดดึงและส่งเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG แล้ว'
-      : 'ปิดโหมดกรอง SCR–DRUG (ดึงข้อมูลทั้งหมดตามปกติ)',
+    message,
     data: saved
   });
 });

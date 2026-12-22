@@ -1084,6 +1084,88 @@ td.col-check input[type="checkbox"] {
   margin-top: 12px;
 }
 
+/* Clinic Filter Picker (in SQL Query Editor tab) */
+.clinic-filter-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.clinic-filter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.clinic-search-input {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.clinic-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.clinic-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.clinic-picker-item:hover {
+  border-color: var(--accent);
+}
+
+.clinic-picker-item.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.clinic-picker-item input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+
+.clinic-picker-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.clinic-picker-code {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.clinic-picker-name {
+  font-size: 0.86rem;
+  color: var(--text);
+  word-break: break-word;
+}
+
 /* DB Form */
 .form-card {
   max-width: 780px;

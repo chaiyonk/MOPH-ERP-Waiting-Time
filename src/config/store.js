@@ -333,15 +333,27 @@ function saveUsers(users) {
 
 function loadExtractConfig() {
   const saved = readJsonSafe(EXTRACT_CONFIG_FILE, null);
+  const rawClinics = Array.isArray(saved?.selectedClinics) ? saved.selectedClinics : [];
+  const selectedClinics = [...new Set(rawClinics.map((c) => String(c).trim()).filter(Boolean))];
   return {
     completeScrToDrugOnly: Boolean(saved?.completeScrToDrugOnly),
+    selectedClinics,
     updatedAt: saved?.updatedAt || null
   };
 }
 
 function saveExtractConfig(config) {
+  const existing = loadExtractConfig();
+  const nextComplete =
+    typeof config?.completeScrToDrugOnly === 'boolean'
+      ? config.completeScrToDrugOnly
+      : existing.completeScrToDrugOnly;
+  const nextClinics = Array.isArray(config?.selectedClinics)
+    ? [...new Set(config.selectedClinics.map((c) => String(c).trim()).filter(Boolean))]
+    : existing.selectedClinics;
   const toStore = {
-    completeScrToDrugOnly: Boolean(config?.completeScrToDrugOnly),
+    completeScrToDrugOnly: nextComplete,
+    selectedClinics: nextClinics,
     updatedAt: new Date().toISOString()
   };
   writeJsonAtomic(EXTRACT_CONFIG_FILE, toStore);
