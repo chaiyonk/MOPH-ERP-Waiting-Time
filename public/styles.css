@@ -1024,18 +1024,55 @@ td.col-check input[type="checkbox"] {
   margin-bottom: 8px;
 }
 
+.sql-editor-shell {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: #0f172a;
+  overflow: hidden;
+}
+
+.sql-editor-shell:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgb(13 122 111 / 0.18);
+}
+
+.sql-line-numbers {
+  flex: none;
+  min-width: 46px;
+  padding: 14px 10px 14px 8px;
+  background: #0b1220;
+  border-right: 1px solid #1e293b;
+  color: #64748b;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  text-align: right;
+  user-select: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
 .sql-editor {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   font-family: var(--font-mono);
   font-size: 0.88rem;
   line-height: 1.55;
   padding: 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: #0f172a;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #e2e8f0;
-  resize: vertical;
+  resize: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: pre;
   tab-size: 2;
+  outline: none;
 }
 
 .editor-actions {

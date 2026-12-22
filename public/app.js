@@ -185,6 +185,8 @@ const el = {
   queryStageDesc: document.getElementById('query-stage-desc'),
   queryUpdatedAt: document.getElementById('query-updated-at'),
   sqlEditor: document.getElementById('sql-editor-textarea'),
+  sqlLineNumbers: document.getElementById('sql-line-numbers'),
+  btnFormatSql: document.getElementById('btn-format-sql'),
   btnPreviewSql: document.getElementById('btn-preview-sql'),
   btnSaveSql: document.getElementById('btn-save-sql'),
   btnResetSql: document.getElementById('btn-reset-sql'),
@@ -1405,6 +1407,175 @@ async function loadQueries() {
   }
 }
 
+function syncSqlEditorLayout() {
+  if (!el.sqlEditor) return;
+  const text = el.sqlEditor.value || '';
+  const lineCount = Math.max(1, text.split('\n').length);
+  const targetRows = Math.max(12, lineCount + 1);
+  if (el.sqlEditor.rows !== targetRows) {
+    el.sqlEditor.rows = targetRows;
+  }
+  if (el.sqlLineNumbers) {
+    const nums = [];
+    for (let i = 1; i <= targetRows; i++) {
+      nums.push(String(i));
+    }
+    el.sqlLineNumbers.textContent = nums.join('\n');
+  }
+}
+
+function formatSqlQuery(rawSql) {
+  if (typeof rawSql !== 'string' || !rawSql.trim()) return '';
+
+  // 1. Protect string literals, backtick identifiers, and comments
+  const tokens = [];
+  const protect = (match) => {
+    const key = `__SQLTOK_${tokens.length}__`;
+    tokens.push(match);
+    return key;
+  };
+
+  let src = rawSql.replace(
+    /'(?:\\.|''|[^'])*'|"(?:\\.|""|[^"])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\//g,
+    protect
+  );
+
+  // 2. Collapse whitespace & clean punctuation spacing
+  src = src.replace(/\s+/g, ' ').trim();
+  src = src.replace(/\s*,\s*/g, ', ');
+  src = src.replace(/\(\s+/g, '(');
+  src = src.replace(/\s+\)/g, ')');
+
+  // 3. Uppercase common SQL keywords (outside protected literals/identifiers)
+  const keywords = [
+    'SELECT', 'DISTINCT', 'FROM', 'WHERE', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'OUTER', 'CROSS',
+    'JOIN', 'ON', 'AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'BETWEEN', 'LIKE', 'AS', 'CASE',
+    'WHEN', 'THEN', 'ELSE', 'END', 'GROUP', 'BY', 'HAVING', 'ORDER', 'ASC', 'DESC', 'LIMIT',
+    'OFFSET', 'UNION', 'ALL', 'UPDATE', 'SET', 'WITH', 'EXISTS', 'INTERVAL', 'DAY', 'MINUTE',
+    'HOUR', 'SECOND', 'UNSIGNED', 'CAST', 'COALESCE', 'NOW', 'CURDATE', 'DATE', 'TIME',
+    'DATE_ADD', 'DATE_SUB', 'DATE_FORMAT', 'STR_TO_DATE', 'CONCAT', 'LPAD', 'LENGTH', 'MAX',
+    'MIN', 'SUM', 'COUNT', 'AVG', 'FLOOR', 'RAND', 'TIMESTAMP', 'TIMESTAMPDIFF'
+  ];
+  const kwRegex = new RegExp(`\\b(${keywords.join('|')})\\b`, 'gi');
+  src = src.replace(kwRegex, (m) => m.toUpperCase());
+
+  // 4. Walk character-by-character tracking parenthesis depth and active clause
+  const topClauses = [
+    'LEFT OUTER JOIN', 'RIGHT OUTER JOIN', 'FULL OUTER JOIN',
+    'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'CROSS JOIN', 'FULL JOIN',
+    'GROUP BY', 'ORDER BY', 'UNION ALL',
+    'SELECT', 'UPDATE', 'FROM', 'JOIN', 'WHERE', 'SET', 'HAVING', 'LIMIT', 'UNION'
+  ];
+  const subClauses = ['ON', 'AND', 'OR'];
+
+  let out = '';
+  let depth = 0;
+  let inClause = '';
+  let inBetween = false;
+  let i = 0;
+  const len = src.length;
+
+  const matchKeywordAt = (pos, list) => {
+    for (const kw of list) {
+      if (src.slice(pos, pos + kw.length) === kw) {
+        const prev = pos > 0 ? src[pos - 1] : ' ';
+        const next = pos + kw.length < len ? src[pos + kw.length] : ' ';
+        if (!/[A-Za-z0-9_]/.test(prev) && !/[A-Za-z0-9_]/.test(next)) {
+          return kw;
+        }
+      }
+    }
+    return null;
+  };
+
+  while (i < len) {
+    const ch = src[i];
+
+    if (ch === '(') {
+      depth += 1;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === ')') {
+      depth = Math.max(0, depth - 1);
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (depth === 0) {
+      // Track BETWEEN ... AND ... so we don't split BETWEEN's AND
+      if (matchKeywordAt(i, ['BETWEEN'])) {
+        inBetween = true;
+        out += 'BETWEEN';
+        i += 7;
+        continue;
+      }
+
+      const topKw = matchKeywordAt(i, topClauses);
+      if (topKw) {
+        inBetween = false;
+        inClause = topKw;
+        out = out.trimEnd();
+        if (out.length > 0) out += '\n';
+        out += topKw;
+        if (topKw === 'SELECT' || topKw === 'SET') {
+          out += '\n  ';
+          i += topKw.length;
+          while (i < len && src[i] === ' ') i += 1;
+          continue;
+        }
+        i += topKw.length;
+        continue;
+      }
+
+      const subKw = matchKeywordAt(i, subClauses);
+      if (subKw) {
+        if (subKw === 'AND' && inBetween) {
+          inBetween = false;
+          out += 'AND';
+          i += 3;
+          continue;
+        }
+        out = out.trimEnd();
+        out += `\n  ${subKw}`;
+        i += subKw.length;
+        continue;
+      }
+
+      const caseKw = matchKeywordAt(i, ['WHEN', 'ELSE', 'END']);
+      if (caseKw) {
+        out = out.trimEnd();
+        out += caseKw === 'END' ? `\n  ${caseKw}` : `\n    ${caseKw}`;
+        i += caseKw.length;
+        continue;
+      }
+
+      // Break top-level commas in SELECT / SET clauses
+      if (ch === ',' && (inClause === 'SELECT' || inClause === 'SET')) {
+        out = out.trimEnd() + ',\n  ';
+        i += 1;
+        while (i < len && src[i] === ' ') i += 1;
+        continue;
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  // 5. Restore protected tokens & clean trailing spaces
+  let formatted = out.replace(/__SQLTOK_(\d+)__/g, (_m, idx) => tokens[Number(idx)] ?? '');
+  formatted = formatted
+    .split('\n')
+    .map((line) => line.replace(/\s+$/g, ''))
+    .join('\n')
+    .trim();
+
+  return formatted;
+}
+
 function selectQueryStage(stage) {
   state.activeQueryStage = stage;
   el.subtabBtns.forEach((btn) => {
@@ -1423,11 +1594,27 @@ function selectQueryStage(stage) {
   const isUpdateQuery = stage === 'ER_TRIAGE' || q.query_type === 'UPDATE';
   el.btnPreviewSql.textContent = isUpdateQuery ? 'ทดสอบ UPDATE (Dry-Run)' : 'Preview (LIMIT 10)';
   el.sqlEditor.placeholder = isUpdateQuery ? 'UPDATE ...' : 'SELECT ...';
+  syncSqlEditorLayout();
 }
 
 el.subtabBtns.forEach((btn) => {
   btn.addEventListener('click', () => selectQueryStage(btn.dataset.stage));
 });
+
+el.sqlEditor.addEventListener('input', syncSqlEditorLayout);
+
+if (el.btnFormatSql) {
+  el.btnFormatSql.addEventListener('click', () => {
+    const raw = el.sqlEditor.value;
+    if (!raw.trim()) {
+      showToast('ไม่มีคำสั่ง SQL สำหรับจัดรูปแบบ', 'warning');
+      return;
+    }
+    el.sqlEditor.value = formatSqlQuery(raw);
+    syncSqlEditorLayout();
+    showToast('จัดรูปแบบ SQL เรียบร้อยแล้ว');
+  });
+}
 
 // Support Tab key inside SQL textarea
 el.sqlEditor.addEventListener('keydown', (e) => {
@@ -1437,6 +1624,7 @@ el.sqlEditor.addEventListener('keydown', (e) => {
     const end = el.sqlEditor.selectionEnd;
     el.sqlEditor.value = el.sqlEditor.value.substring(0, start) + '  ' + el.sqlEditor.value.substring(end);
     el.sqlEditor.selectionStart = el.sqlEditor.selectionEnd = start + 2;
+    syncSqlEditorLayout();
   }
 });
 
