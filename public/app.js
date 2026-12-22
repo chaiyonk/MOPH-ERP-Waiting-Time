@@ -32,7 +32,15 @@ const state = {
   completeScrToDrugOnly: false,
   selectedAnomalyIds: new Set(),
   clinicList: [],
-  selectedClinics: new Set(),
+  activeClinicStage: 'SCR',
+  clinicsByStage: {
+    SCR: new Set(),
+    PE: new Set(),
+    LAB: new Set(),
+    XRAY: new Set(),
+    DRUG: new Set(),
+    ER_TRIAGE: new Set()
+  },
   clinicsLoaded: false,
   clinicFilterUpdatedAt: null
 };
@@ -191,12 +199,14 @@ const el = {
   querySqlEditorView: document.getElementById('query-sql-editor-view'),
   queryClinicFilterView: document.getElementById('query-clinic-filter-view'),
   queryPreviewCard: document.getElementById('query-preview-card'),
+  clinicStagePills: Array.from(document.querySelectorAll('.clinic-stage-pill')),
   clinicFilterSearch: document.getElementById('clinic-filter-search'),
   clinicFilterUpdatedAt: document.getElementById('clinic-filter-updated-at'),
   clinicFilterError: document.getElementById('clinic-filter-error'),
   clinicPickerGrid: document.getElementById('clinic-picker-grid'),
   btnClinicSelectVisible: document.getElementById('btn-clinic-select-visible'),
   btnClinicClearAll: document.getElementById('btn-clinic-clear-all'),
+  btnClinicCopyOpd: document.getElementById('btn-clinic-copy-opd'),
   btnClinicReload: document.getElementById('btn-clinic-reload'),
   btnClinicSave: document.getElementById('btn-clinic-save'),
   sqlEditor: document.getElementById('sql-editor-textarea'),
@@ -1591,10 +1601,47 @@ function formatSqlQuery(rawSql) {
   return formatted;
 }
 
+function getActiveClinicSet() {
+  const st = state.activeClinicStage || 'SCR';
+  if (!state.clinicsByStage[st]) {
+    state.clinicsByStage[st] = new Set();
+  }
+  return state.clinicsByStage[st];
+}
+
 function updateClinicFilterBadge() {
-  const count = state.selectedClinics.size;
+  const activeStage = state.activeClinicStage || 'SCR';
+  const activeSet = getActiveClinicSet();
+  const count = activeSet.size;
+
+  el.clinicStagePills.forEach((pill) => {
+    const st = pill.dataset.clinicStage;
+    const isSel = st === activeStage;
+    pill.setAttribute('aria-selected', String(isSel));
+    const stCount = state.clinicsByStage[st]?.size || 0;
+    const countEl = pill.querySelector('.pill-count');
+    if (countEl) {
+      countEl.textContent = stCount > 0
+        ? `${fmtNum(stCount)}`
+        : st === 'ER_TRIAGE'
+          ? 'ค่าเริ่มต้น'
+          : 'ทุกคลินิก';
+    }
+  });
+
+  if (el.btnClinicSave) {
+    el.btnClinicSave.textContent = `บันทึกคลินิกของ ${activeStage}`;
+  }
+  if (el.btnClinicCopyOpd) {
+    el.btnClinicCopyOpd.hidden = activeStage === 'ER_TRIAGE';
+  }
+
   if (state.activeQueryStage === 'CLINIC_FILTER') {
-    el.queryCustomBadge.textContent = count > 0 ? `เลือก ${fmtNum(count)} คลินิก` : 'ทุกคลินิก (ไม่กรอง)';
+    el.queryCustomBadge.textContent = count > 0
+      ? `${activeStage}: เลือก ${fmtNum(count)} คลินิก`
+      : activeStage === 'ER_TRIAGE'
+        ? 'ER_TRIAGE: ค่าเริ่มต้นใน SQL'
+        : `${activeStage}: ทุกคลินิก`;
     el.queryCustomBadge.className = `badge ${count > 0 ? 'badge-info' : 'badge-neutral'}`;
   }
   if (el.clinicFilterUpdatedAt) {
@@ -1615,6 +1662,7 @@ function getFilteredClinics() {
 function renderClinicPicker() {
   if (!el.clinicPickerGrid) return;
   const list = getFilteredClinics();
+  const activeSet = getActiveClinicSet();
 
   if (state.clinicList.length === 0) {
     el.clinicPickerGrid.innerHTML = '<div class="empty-cell">ไม่พบรายชื่อคลินิกในตาราง cln</div>';
@@ -1629,7 +1677,7 @@ function renderClinicPicker() {
   }
 
   el.clinicPickerGrid.innerHTML = list.map((c) => {
-    const checked = state.selectedClinics.has(c.cln);
+    const checked = activeSet.has(c.cln);
     return `
       <label class="clinic-picker-item ${checked ? 'is-selected' : ''}">
         <input type="checkbox" class="clinic-picker-checkbox" data-cln="${escapeHtml(c.cln)}" ${checked ? 'checked' : ''}>
@@ -1645,10 +1693,11 @@ function renderClinicPicker() {
     cb.addEventListener('change', () => {
       const code = cb.dataset.cln;
       if (!code) return;
+      const currentSet = getActiveClinicSet();
       if (cb.checked) {
-        state.selectedClinics.add(code);
+        currentSet.add(code);
       } else {
-        state.selectedClinics.delete(code);
+        currentSet.delete(code);
       }
       cb.closest('.clinic-picker-item')?.classList.toggle('is-selected', cb.checked);
       updateClinicFilterBadge();
@@ -1656,6 +1705,14 @@ function renderClinicPicker() {
   });
 
   updateClinicFilterBadge();
+}
+
+function applyClinicsByStageFromServer(mapObj) {
+  const stages = ['SCR', 'PE', 'LAB', 'XRAY', 'DRUG', 'ER_TRIAGE'];
+  stages.forEach((st) => {
+    const arr = Array.isArray(mapObj?.[st]) ? mapObj[st] : [];
+    state.clinicsByStage[st] = new Set(arr);
+  });
 }
 
 async function loadClinicFilterList(forceReload = false) {
@@ -1670,7 +1727,7 @@ async function loadClinicFilterList(forceReload = false) {
   try {
     const { data } = await apiFetch('/api/extract/clinics');
     state.clinicList = Array.isArray(data?.clinics) ? data.clinics : [];
-    state.selectedClinics = new Set(Array.isArray(data?.selectedClinics) ? data.selectedClinics : []);
+    applyClinicsByStageFromServer(data?.clinicsByStage || {});
     state.clinicFilterUpdatedAt = data?.updatedAt || null;
     state.clinicsLoaded = true;
     renderClinicPicker();
@@ -1684,6 +1741,15 @@ async function loadClinicFilterList(forceReload = false) {
     }
   }
 }
+
+el.clinicStagePills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const st = pill.dataset.clinicStage;
+    if (!st || st === state.activeClinicStage) return;
+    state.activeClinicStage = st;
+    renderClinicPicker();
+  });
+});
 
 function selectQueryStage(stage) {
   state.activeQueryStage = stage;
@@ -1724,15 +1790,53 @@ if (el.clinicFilterSearch) {
 
 if (el.btnClinicSelectVisible) {
   el.btnClinicSelectVisible.addEventListener('click', () => {
-    getFilteredClinics().forEach((c) => state.selectedClinics.add(c.cln));
+    const activeSet = getActiveClinicSet();
+    getFilteredClinics().forEach((c) => activeSet.add(c.cln));
     renderClinicPicker();
   });
 }
 
 if (el.btnClinicClearAll) {
   el.btnClinicClearAll.addEventListener('click', () => {
-    state.selectedClinics.clear();
+    getActiveClinicSet().clear();
     renderClinicPicker();
+  });
+}
+
+if (el.btnClinicCopyOpd) {
+  el.btnClinicCopyOpd.addEventListener('click', async () => {
+    const selected = Array.from(getActiveClinicSet());
+    const ok = await confirmAction(
+      'ใช้ชุดคลินิกนี้กับทุกจุดบริการ (SCR–DRUG)?',
+      selected.length > 0
+        ? `จะคัดลอกและบันทึกคลินิกที่เลือก ${selected.length} คลินิกไปยัง SCR, PE, LAB, XRAY และ DRUG (ไม่กระทบ ER_TRIAGE)`
+        : 'จะล้างการกรองคลินิกของ SCR, PE, LAB, XRAY และ DRUG ทั้งหมด (ดึงทุกคลินิก และไม่กระทบ ER_TRIAGE)'
+    );
+    if (!ok) return;
+
+    el.btnClinicCopyOpd.disabled = true;
+    try {
+      const clinicsByStage = {};
+      STAGE_ORDER.forEach((st) => {
+        clinicsByStage[st] = selected;
+      });
+      const res = await apiFetch('/api/extract/options', {
+        method: 'PUT',
+        body: JSON.stringify({ clinicsByStage })
+      });
+      applyClinicsByStageFromServer(res.data?.clinicsByStage || {});
+      state.clinicFilterUpdatedAt = res.data?.updatedAt || new Date().toISOString();
+      renderClinicPicker();
+      showToast(
+        selected.length > 0
+          ? `บันทึกชุดคลินิก (${selected.length} คลินิก) ให้ SCR–DRUG เรียบร้อยแล้ว`
+          : 'ล้างการกรองคลินิกให้ SCR–DRUG เรียบร้อยแล้ว'
+      );
+    } catch (err) {
+      showToast(`บันทึกชุดคลินิกไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.btnClinicCopyOpd.disabled = false;
+    }
   });
 }
 
@@ -1742,17 +1846,18 @@ if (el.btnClinicReload) {
 
 if (el.btnClinicSave) {
   el.btnClinicSave.addEventListener('click', async () => {
+    const activeStage = state.activeClinicStage || 'SCR';
     el.btnClinicSave.disabled = true;
     try {
-      const selected = Array.from(state.selectedClinics);
+      const selected = Array.from(getActiveClinicSet());
       const res = await apiFetch('/api/extract/options', {
         method: 'PUT',
-        body: JSON.stringify({ selectedClinics: selected })
+        body: JSON.stringify({ stage: activeStage, selectedClinics: selected })
       });
-      state.selectedClinics = new Set(res.data?.selectedClinics || []);
+      applyClinicsByStageFromServer(res.data?.clinicsByStage || {});
       state.clinicFilterUpdatedAt = res.data?.updatedAt || new Date().toISOString();
       updateClinicFilterBadge();
-      showToast(res.message || 'บันทึกการเลือกคลินิกเรียบร้อยแล้ว');
+      showToast(res.message || `บันทึกคลินิกของ ${activeStage} เรียบร้อยแล้ว`);
     } catch (err) {
       showToast(`บันทึกการเลือกคลินิกไม่สำเร็จ: ${err.message}`, 'error');
     } finally {

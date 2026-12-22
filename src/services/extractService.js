@@ -139,7 +139,8 @@ async function extractStage(stageCode, dateStr) {
   }
 
   const extractCfg = loadExtractConfig();
-  const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+  const stageClinics = extractCfg.clinicsByStage?.[stageCode];
+  const selectedClinics = Array.isArray(stageClinics) ? stageClinics : [];
   const selectedClinicSet = selectedClinics.length > 0 ? new Set(selectedClinics) : null;
 
   const placeholderCount = countPlaceholders(check.cleanSql);
@@ -428,7 +429,8 @@ async function runPreExtractTriageUpdate(dateStr) {
   }
 
   const extractCfg = loadExtractConfig();
-  const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+  const triageClinics = extractCfg.clinicsByStage?.ER_TRIAGE;
+  const selectedClinics = Array.isArray(triageClinics) ? triageClinics : [];
   const { sql: finalSql, params, clinicFilterApplied } = applyClinicFilterToUpdateSql(
     check.cleanSql,
     dateStr,
@@ -715,7 +717,8 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
     }
 
     const extractCfg = loadExtractConfig();
-    const selectedClinics = Array.isArray(extractCfg.selectedClinics) ? extractCfg.selectedClinics : [];
+    const triageClinics = extractCfg.clinicsByStage?.ER_TRIAGE;
+    const selectedClinics = Array.isArray(triageClinics) ? triageClinics : [];
     const { sql: finalSql, params } = applyClinicFilterToUpdateSql(
       check.cleanSql,
       dateStr,

@@ -331,13 +331,33 @@ function saveUsers(users) {
   return loadUsers();
 }
 
+function normalizeClinicList(list) {
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.map((c) => String(c ?? '').trim()).filter(Boolean))];
+}
+
 function loadExtractConfig() {
   const saved = readJsonSafe(EXTRACT_CONFIG_FILE, null);
-  const rawClinics = Array.isArray(saved?.selectedClinics) ? saved.selectedClinics : [];
-  const selectedClinics = [...new Set(rawClinics.map((c) => String(c).trim()).filter(Boolean))];
+  const legacyClinics = normalizeClinicList(saved?.selectedClinics);
+  const rawMap = saved?.clinicsByStage && typeof saved.clinicsByStage === 'object'
+    ? saved.clinicsByStage
+    : null;
+
+  const clinicsByStage = {};
+  for (const stage of QUERY_TAB_ORDER) {
+    if (rawMap && Object.prototype.hasOwnProperty.call(rawMap, stage)) {
+      clinicsByStage[stage] = normalizeClinicList(rawMap[stage]);
+    } else if (!rawMap && legacyClinics.length > 0) {
+      clinicsByStage[stage] = [...legacyClinics];
+    } else {
+      clinicsByStage[stage] = [];
+    }
+  }
+
   return {
     completeScrToDrugOnly: Boolean(saved?.completeScrToDrugOnly),
-    selectedClinics,
+    clinicsByStage,
+    selectedClinics: clinicsByStage.SCR || [],
     updatedAt: saved?.updatedAt || null
   };
 }
@@ -348,12 +368,27 @@ function saveExtractConfig(config) {
     typeof config?.completeScrToDrugOnly === 'boolean'
       ? config.completeScrToDrugOnly
       : existing.completeScrToDrugOnly;
-  const nextClinics = Array.isArray(config?.selectedClinics)
-    ? [...new Set(config.selectedClinics.map((c) => String(c).trim()).filter(Boolean))]
-    : existing.selectedClinics;
+
+  const nextByStage = { ...existing.clinicsByStage };
+
+  if (config?.clinicsByStage && typeof config.clinicsByStage === 'object') {
+    for (const stage of QUERY_TAB_ORDER) {
+      if (Object.prototype.hasOwnProperty.call(config.clinicsByStage, stage)) {
+        nextByStage[stage] = normalizeClinicList(config.clinicsByStage[stage]);
+      }
+    }
+  } else if (config?.stage && QUERY_TAB_ORDER.includes(config.stage) && Array.isArray(config?.selectedClinics)) {
+    nextByStage[config.stage] = normalizeClinicList(config.selectedClinics);
+  } else if (Array.isArray(config?.selectedClinics)) {
+    const shared = normalizeClinicList(config.selectedClinics);
+    for (const stage of QUERY_TAB_ORDER) {
+      nextByStage[stage] = [...shared];
+    }
+  }
+
   const toStore = {
     completeScrToDrugOnly: nextComplete,
-    selectedClinics: nextClinics,
+    clinicsByStage: nextByStage,
     updatedAt: new Date().toISOString()
   };
   writeJsonAtomic(EXTRACT_CONFIG_FILE, toStore);

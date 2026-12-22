@@ -1091,6 +1091,53 @@ td.col-check input[type="checkbox"] {
   gap: 12px;
 }
 
+.clinic-stage-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.clinic-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.clinic-stage-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.clinic-stage-pill[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.clinic-stage-pill .pill-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.08);
+  color: inherit;
+}
+
+.clinic-stage-pill[aria-selected="true"] .pill-count {
+  background: rgb(255 255 255 / 0.22);
+  color: #fff;
+}
+
 .clinic-filter-toolbar {
   display: flex;
   flex-wrap: wrap;

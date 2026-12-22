@@ -6,9 +6,15 @@ const {
   extractAll,
   extractDateRange
 } = require('../services/extractService');
-const { isValidDate, getTodayBangkok, normalizeStage, expandDateRange } = require('../utils/validators');
+const {
+  isValidDate,
+  getTodayBangkok,
+  normalizeStage,
+  normalizeQueryStage,
+  expandDateRange
+} = require('../utils/validators');
 const { loadExtractConfig, saveExtractConfig } = require('../config/store');
-const { STAGE_ORDER } = require('../config/defaultQueries');
+const { STAGE_ORDER, QUERY_TAB_ORDER } = require('../config/defaultQueries');
 const { getPool } = require('../db/poolManager');
 const logger = require('../utils/logger');
 
@@ -57,7 +63,8 @@ router.get('/clinics', async (_req, res) => {
       ok: true,
       data: {
         clinics,
-        selectedClinics: cfg.selectedClinics || [],
+        clinicsByStage: cfg.clinicsByStage || {},
+        stageOrder: QUERY_TAB_ORDER,
         updatedAt: cfg.updatedAt
       }
     });
@@ -69,7 +76,7 @@ router.get('/clinics', async (_req, res) => {
   }
 });
 
-// Get/Update extract options (completeScrToDrugOnly switch + selectedClinics filter)
+// Get/Update extract options (completeScrToDrugOnly switch + per-stage clinicsByStage filter)
 router.get('/options', (_req, res) => {
   res.json({
     ok: true,
@@ -78,19 +85,46 @@ router.get('/options', (_req, res) => {
 });
 
 router.put('/options', (req, res) => {
-  const { completeScrToDrugOnly, selectedClinics } = req.body || {};
+  const { completeScrToDrugOnly, stage, selectedClinics, clinicsByStage } = req.body || {};
   const payload = {};
+  let normalizedStage = null;
 
   if (typeof completeScrToDrugOnly === 'boolean') {
     payload.completeScrToDrugOnly = completeScrToDrugOnly;
   }
 
-  if (selectedClinics !== undefined) {
+  if (clinicsByStage !== undefined) {
+    if (!clinicsByStage || typeof clinicsByStage !== 'object' || Array.isArray(clinicsByStage)) {
+      return res.status(400).json({ ok: false, error: 'clinicsByStage ต้องเป็น Object แยกตามจุดบริการ' });
+    }
+    const cleanMap = {};
+    for (const [key, val] of Object.entries(clinicsByStage)) {
+      const st = normalizeQueryStage(key);
+      if (!st) {
+        return res.status(400).json({ ok: false, error: `stage_code ไม่ถูกต้อง: ${key}` });
+      }
+      if (!Array.isArray(val)) {
+        return res.status(400).json({ ok: false, error: `รายการคลินิกของ ${st} ต้องเป็น Array` });
+      }
+      if (val.length > 500) {
+        return res.status(400).json({ ok: false, error: `เลือกคลินิกของ ${st} ได้สูงสุด 500 รายการ` });
+      }
+      cleanMap[st] = val.map((c) => String(c ?? '').trim()).filter(Boolean);
+    }
+    payload.clinicsByStage = cleanMap;
+  } else if (selectedClinics !== undefined) {
     if (!Array.isArray(selectedClinics)) {
       return res.status(400).json({ ok: false, error: 'selectedClinics ต้องเป็นรายการ Array' });
     }
     if (selectedClinics.length > 500) {
       return res.status(400).json({ ok: false, error: 'เลือกคลินิกได้สูงสุด 500 รายการ' });
+    }
+    if (stage !== undefined) {
+      normalizedStage = normalizeQueryStage(stage);
+      if (!normalizedStage) {
+        return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
+      }
+      payload.stage = normalizedStage;
     }
     payload.selectedClinics = selectedClinics.map((c) => String(c ?? '').trim()).filter(Boolean);
   }
@@ -99,14 +133,23 @@ router.put('/options', (req, res) => {
 
   logger.info('EXTRACT-CONFIG', 'UPDATED', {
     completeScrToDrugOnly: saved.completeScrToDrugOnly,
-    selectedClinicsCount: saved.selectedClinics.length
+    stage: normalizedStage || (payload.clinicsByStage ? 'MULTI' : 'ALL'),
+    clinicsSummary: QUERY_TAB_ORDER.map((st) => `${st}:${(saved.clinicsByStage[st] || []).length}`).join(',')
   });
 
   let message = 'บันทึกการตั้งค่าการดึงข้อมูลเรียบร้อยแล้ว';
-  if (selectedClinics !== undefined && completeScrToDrugOnly === undefined) {
-    message = saved.selectedClinics.length > 0
-      ? `บันทึกการเลือกคลินิกสำหรับดึงข้อมูลเรียบร้อยแล้ว (${saved.selectedClinics.length} คลินิก)`
-      : 'ล้างการกรองคลินิกเรียบร้อยแล้ว (ดึงข้อมูลทุกคลินิก)';
+  if (normalizedStage && selectedClinics !== undefined) {
+    const cnt = (saved.clinicsByStage[normalizedStage] || []).length;
+    message = cnt > 0
+      ? `บันทึกคลินิกของ ${normalizedStage} เรียบร้อยแล้ว (${cnt} คลินิก)`
+      : `ล้างการกรองคลินิกของ ${normalizedStage} เรียบร้อยแล้ว (ดึงทุกคลินิก)`;
+  } else if (payload.clinicsByStage) {
+    message = 'บันทึกการเลือกคลินิกแยกตามจุดบริการเรียบร้อยแล้ว';
+  } else if (selectedClinics !== undefined && completeScrToDrugOnly === undefined) {
+    const cnt = (saved.clinicsByStage.SCR || []).length;
+    message = cnt > 0
+      ? `บันทึกการเลือกคลินิกเรียบร้อยแล้ว (${cnt} คลินิก)`
+      : 'ล้างการกรองคลินิกเรียบร้อยแล้ว (ดึงทุกคลินิก)';
   } else if (typeof completeScrToDrugOnly === 'boolean' && selectedClinics === undefined) {
     message = saved.completeScrToDrugOnly
       ? 'เปิดโหมดดึงและส่งเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG แล้ว'
