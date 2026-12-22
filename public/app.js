@@ -38,8 +38,7 @@ const state = {
     PE: new Set(),
     LAB: new Set(),
     XRAY: new Set(),
-    DRUG: new Set(),
-    ER_TRIAGE: new Set()
+    DRUG: new Set()
   },
   clinicsLoaded: false,
   clinicFilterUpdatedAt: null
@@ -1621,27 +1620,18 @@ function updateClinicFilterBadge() {
     const stCount = state.clinicsByStage[st]?.size || 0;
     const countEl = pill.querySelector('.pill-count');
     if (countEl) {
-      countEl.textContent = stCount > 0
-        ? `${fmtNum(stCount)}`
-        : st === 'ER_TRIAGE'
-          ? 'ค่าเริ่มต้น'
-          : 'ทุกคลินิก';
+      countEl.textContent = stCount > 0 ? `${fmtNum(stCount)}` : 'ทุกคลินิก';
     }
   });
 
   if (el.btnClinicSave) {
     el.btnClinicSave.textContent = `บันทึกคลินิกของ ${activeStage}`;
   }
-  if (el.btnClinicCopyOpd) {
-    el.btnClinicCopyOpd.hidden = activeStage === 'ER_TRIAGE';
-  }
 
   if (state.activeQueryStage === 'CLINIC_FILTER') {
     el.queryCustomBadge.textContent = count > 0
       ? `${activeStage}: เลือก ${fmtNum(count)} คลินิก`
-      : activeStage === 'ER_TRIAGE'
-        ? 'ER_TRIAGE: ค่าเริ่มต้นใน SQL'
-        : `${activeStage}: ทุกคลินิก`;
+      : `${activeStage}: ทุกคลินิก`;
     el.queryCustomBadge.className = `badge ${count > 0 ? 'badge-info' : 'badge-neutral'}`;
   }
   if (el.clinicFilterUpdatedAt) {
@@ -1708,8 +1698,7 @@ function renderClinicPicker() {
 }
 
 function applyClinicsByStageFromServer(mapObj) {
-  const stages = ['SCR', 'PE', 'LAB', 'XRAY', 'DRUG', 'ER_TRIAGE'];
-  stages.forEach((st) => {
+  STAGE_ORDER.forEach((st) => {
     const arr = Array.isArray(mapObj?.[st]) ? mapObj[st] : [];
     state.clinicsByStage[st] = new Set(arr);
   });

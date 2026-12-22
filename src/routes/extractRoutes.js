@@ -10,11 +10,10 @@ const {
   isValidDate,
   getTodayBangkok,
   normalizeStage,
-  normalizeQueryStage,
   expandDateRange
 } = require('../utils/validators');
 const { loadExtractConfig, saveExtractConfig } = require('../config/store');
-const { STAGE_ORDER, QUERY_TAB_ORDER } = require('../config/defaultQueries');
+const { STAGE_ORDER } = require('../config/defaultQueries');
 const { getPool } = require('../db/poolManager');
 const logger = require('../utils/logger');
 
@@ -64,7 +63,7 @@ router.get('/clinics', async (_req, res) => {
       data: {
         clinics,
         clinicsByStage: cfg.clinicsByStage || {},
-        stageOrder: QUERY_TAB_ORDER,
+        stageOrder: STAGE_ORDER,
         updatedAt: cfg.updatedAt
       }
     });
@@ -99,9 +98,9 @@ router.put('/options', (req, res) => {
     }
     const cleanMap = {};
     for (const [key, val] of Object.entries(clinicsByStage)) {
-      const st = normalizeQueryStage(key);
+      const st = normalizeStage(key);
       if (!st) {
-        return res.status(400).json({ ok: false, error: `stage_code ไม่ถูกต้อง: ${key}` });
+        return res.status(400).json({ ok: false, error: `stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG): ${key}` });
       }
       if (!Array.isArray(val)) {
         return res.status(400).json({ ok: false, error: `รายการคลินิกของ ${st} ต้องเป็น Array` });
@@ -120,9 +119,9 @@ router.put('/options', (req, res) => {
       return res.status(400).json({ ok: false, error: 'เลือกคลินิกได้สูงสุด 500 รายการ' });
     }
     if (stage !== undefined) {
-      normalizedStage = normalizeQueryStage(stage);
+      normalizedStage = normalizeStage(stage);
       if (!normalizedStage) {
-        return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
+        return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG)' });
       }
       payload.stage = normalizedStage;
     }
@@ -134,7 +133,7 @@ router.put('/options', (req, res) => {
   logger.info('EXTRACT-CONFIG', 'UPDATED', {
     completeScrToDrugOnly: saved.completeScrToDrugOnly,
     stage: normalizedStage || (payload.clinicsByStage ? 'MULTI' : 'ALL'),
-    clinicsSummary: QUERY_TAB_ORDER.map((st) => `${st}:${(saved.clinicsByStage[st] || []).length}`).join(',')
+    clinicsSummary: STAGE_ORDER.map((st) => `${st}:${(saved.clinicsByStage[st] || []).length}`).join(',')
   });
 
   let message = 'บันทึกการตั้งค่าการดึงข้อมูลเรียบร้อยแล้ว';

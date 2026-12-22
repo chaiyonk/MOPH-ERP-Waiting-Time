@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DEFAULT_QUERIES, QUERY_TAB_ORDER } = require('./defaultQueries');
+const { DEFAULT_QUERIES, STAGE_ORDER, QUERY_TAB_ORDER } = require('./defaultQueries');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../../data'));
 const DB_CONFIG_FILE = path.join(DATA_DIR, 'db-config.json');
@@ -344,7 +344,7 @@ function loadExtractConfig() {
     : null;
 
   const clinicsByStage = {};
-  for (const stage of QUERY_TAB_ORDER) {
+  for (const stage of STAGE_ORDER) {
     if (rawMap && Object.prototype.hasOwnProperty.call(rawMap, stage)) {
       clinicsByStage[stage] = normalizeClinicList(rawMap[stage]);
     } else if (!rawMap && legacyClinics.length > 0) {
@@ -372,16 +372,16 @@ function saveExtractConfig(config) {
   const nextByStage = { ...existing.clinicsByStage };
 
   if (config?.clinicsByStage && typeof config.clinicsByStage === 'object') {
-    for (const stage of QUERY_TAB_ORDER) {
+    for (const stage of STAGE_ORDER) {
       if (Object.prototype.hasOwnProperty.call(config.clinicsByStage, stage)) {
         nextByStage[stage] = normalizeClinicList(config.clinicsByStage[stage]);
       }
     }
-  } else if (config?.stage && QUERY_TAB_ORDER.includes(config.stage) && Array.isArray(config?.selectedClinics)) {
+  } else if (config?.stage && STAGE_ORDER.includes(config.stage) && Array.isArray(config?.selectedClinics)) {
     nextByStage[config.stage] = normalizeClinicList(config.selectedClinics);
   } else if (Array.isArray(config?.selectedClinics)) {
     const shared = normalizeClinicList(config.selectedClinics);
-    for (const stage of QUERY_TAB_ORDER) {
+    for (const stage of STAGE_ORDER) {
       nextByStage[stage] = [...shared];
     }
   }
