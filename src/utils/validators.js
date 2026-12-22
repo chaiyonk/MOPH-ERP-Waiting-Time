@@ -1,4 +1,4 @@
-const { STAGE_ORDER } = require('../config/defaultQueries');
+const { STAGE_ORDER, QUERY_TAB_ORDER } = require('../config/defaultQueries');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -33,6 +33,12 @@ function normalizeStage(stage) {
   if (typeof stage !== 'string') return null;
   const upper = stage.trim().toUpperCase();
   return STAGE_ORDER.includes(upper) ? upper : null;
+}
+
+function normalizeQueryStage(stage) {
+  if (typeof stage !== 'string') return null;
+  const upper = stage.trim().toUpperCase();
+  return QUERY_TAB_ORDER.includes(upper) ? upper : null;
 }
 
 /**
@@ -180,6 +186,59 @@ function validateSafeSelectSql(rawSql) {
   };
 }
 
+const UPDATE_FORBIDDEN_PATTERNS = FORBIDDEN_PATTERNS.filter(
+  (rule) => !rule.pattern.source.includes('UPDATE')
+);
+
+function validateSafeUpdateSql(rawSql) {
+  if (typeof rawSql !== 'string' || !rawSql.trim()) {
+    return { valid: false, error: 'SQL Query ต้องไม่เป็นค่าว่าง' };
+  }
+  if (rawSql.length > MAX_SQL_LENGTH) {
+    return { valid: false, error: `SQL Query ยาวเกินกำหนด (สูงสุด ${MAX_SQL_LENGTH} ตัวอักษร)` };
+  }
+
+  const trimmed = rawSql.trim().replace(/;+\s*$/, '');
+  const sanitized = stripLiteralsAndComments(trimmed);
+
+  if (sanitized.includes(';')) {
+    return { valid: false, error: 'ไม่อนุญาตให้รันหลายคำสั่ง SQL พร้อมกัน (ตรวจพบเครื่องหมาย ;)' };
+  }
+
+  if (!/^\s*UPDATE\b/i.test(sanitized)) {
+    return { valid: false, error: 'Query อัปเดต Triage ต้องขึ้นต้นด้วยคำสั่ง UPDATE เท่านั้น' };
+  }
+
+  if (!/\bSET\b/i.test(sanitized)) {
+    return { valid: false, error: 'คำสั่ง UPDATE ต้องระบุ SET' };
+  }
+
+  if (!/\bWHERE\b/i.test(sanitized)) {
+    return { valid: false, error: 'คำสั่ง UPDATE ต้องระบุเงื่อนไข WHERE เพื่อป้องกันการอัปเดตทั้งตาราง' };
+  }
+
+  for (const rule of UPDATE_FORBIDDEN_PATTERNS) {
+    if (rule.pattern.test(sanitized)) {
+      return { valid: false, error: rule.reason };
+    }
+  }
+
+  const placeholderCount = (sanitized.match(/\?/g) || []).length;
+
+  return {
+    valid: true,
+    cleanSql: trimmed,
+    placeholderCount
+  };
+}
+
+function validateStageQuerySql(stageCode, rawSql) {
+  if (String(stageCode || '').toUpperCase() === 'ER_TRIAGE') {
+    return validateSafeUpdateSql(rawSql);
+  }
+  return validateSafeSelectSql(rawSql);
+}
+
 function countPlaceholders(sql) {
   const sanitized = stripLiteralsAndComments(sql || '');
   return (sanitized.match(/\?/g) || []).length;
@@ -220,7 +279,10 @@ module.exports = {
   isValidDate,
   getTodayBangkok,
   normalizeStage,
+  normalizeQueryStage,
   validateSafeSelectSql,
+  validateSafeUpdateSql,
+  validateStageQuerySql,
   countPlaceholders,
   expandDateRange
 };

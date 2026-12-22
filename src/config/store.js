@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { DEFAULT_QUERIES, STAGE_ORDER } = require('./defaultQueries');
+const { DEFAULT_QUERIES, QUERY_TAB_ORDER } = require('./defaultQueries');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '../../data'));
 const DB_CONFIG_FILE = path.join(DATA_DIR, 'db-config.json');
@@ -166,7 +166,7 @@ function saveDbConfig(config) {
 function loadQueries() {
   const saved = readJsonSafe(QUERIES_FILE, {});
   const result = {};
-  for (const stage of STAGE_ORDER) {
+  for (const stage of QUERY_TAB_ORDER) {
     const def = DEFAULT_QUERIES[stage];
     const custom = saved[stage];
     result[stage] = {

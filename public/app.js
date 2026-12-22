@@ -1417,6 +1417,10 @@ function selectQueryStage(stage) {
   el.queryCustomBadge.textContent = q.isCustom ? 'Custom SQL' : 'Default SQL';
   el.queryCustomBadge.className = `badge ${q.isCustom ? 'badge-warning' : 'badge-neutral'}`;
   el.previewError.hidden = true;
+
+  const isUpdateQuery = stage === 'ER_TRIAGE' || q.query_type === 'UPDATE';
+  el.btnPreviewSql.textContent = isUpdateQuery ? 'ทดสอบ UPDATE (Dry-Run)' : 'Preview (LIMIT 10)';
+  el.sqlEditor.placeholder = isUpdateQuery ? 'UPDATE ...' : 'SELECT ...';
 }
 
 el.subtabBtns.forEach((btn) => {
@@ -1438,7 +1442,9 @@ el.btnPreviewSql.addEventListener('click', async () => {
   const stage = state.activeQueryStage;
   el.btnPreviewSql.disabled = true;
   el.previewError.hidden = true;
-  el.previewMeta.textContent = 'กำลังรัน Preview (LIMIT 10)...';
+  el.previewMeta.textContent = stage === 'ER_TRIAGE'
+    ? 'กำลังทดสอบ UPDATE (Dry-Run / Rollback)...'
+    : 'กำลังรัน Preview (LIMIT 10)...';
 
   try {
     const { data } = await apiFetch(`/api/queries/${stage.toLowerCase()}/preview`, {
@@ -1448,7 +1454,9 @@ el.btnPreviewSql.addEventListener('click', async () => {
         sql: el.sqlEditor.value
       })
     });
-    el.previewMeta.textContent = `พบ ${data.rowCount} แถว (LIMIT 10) สำหรับวันที่ ${data.date} ใช้เวลา ${data.durationMs} ms`;
+    el.previewMeta.textContent = data.query_type === 'UPDATE'
+      ? `ทดสอบ UPDATE (Dry-Run / Rollback) วันที่ ${data.date}: ตรงเงื่อนไข ${fmtNum(data.affectedRows)} แถว, จะอัปเดต ${fmtNum(data.changedRows)} แถว (${data.durationMs} ms)`
+      : `พบ ${data.rowCount} แถว (LIMIT 10) สำหรับวันที่ ${data.date} ใช้เวลา ${data.durationMs} ms`;
 
     if (!data.columns.length) {
       el.previewThead.innerHTML = '';

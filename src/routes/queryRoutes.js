@@ -1,8 +1,8 @@
 const express = require('express');
 const { loadQueries, saveQuery, resetQuery } = require('../config/store');
-const { STAGE_ORDER } = require('../config/defaultQueries');
+const { QUERY_TAB_ORDER } = require('../config/defaultQueries');
 const { previewStageQuery } = require('../services/extractService');
-const { isValidDate, getTodayBangkok, normalizeStage, validateSafeSelectSql } = require('../utils/validators');
+const { isValidDate, getTodayBangkok, normalizeQueryStage, validateStageQuerySql } = require('../utils/validators');
 
 const router = express.Router();
 
@@ -10,18 +10,18 @@ router.get('/', (_req, res) => {
   const queries = loadQueries();
   res.json({
     ok: true,
-    stageOrder: STAGE_ORDER,
+    stageOrder: QUERY_TAB_ORDER,
     data: queries
   });
 });
 
 router.put('/:stage', (req, res) => {
-  const stageCode = normalizeStage(req.params.stage);
+  const stageCode = normalizeQueryStage(req.params.stage);
   if (!stageCode) {
-    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG)' });
+    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
   }
 
-  const check = validateSafeSelectSql(req.body?.sql);
+  const check = validateStageQuerySql(stageCode, req.body?.sql);
   if (!check.valid) {
     return res.status(400).json({ ok: false, error: check.error });
   }
@@ -35,9 +35,9 @@ router.put('/:stage', (req, res) => {
 });
 
 router.post('/:stage/preview', async (req, res) => {
-  const stageCode = normalizeStage(req.params.stage);
+  const stageCode = normalizeQueryStage(req.params.stage);
   if (!stageCode) {
-    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG)' });
+    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
   }
 
   const dateStr = req.body?.date || req.query?.date || getTodayBangkok();
@@ -47,7 +47,7 @@ router.post('/:stage/preview', async (req, res) => {
 
   const sqlOverride = typeof req.body?.sql === 'string' ? req.body.sql : null;
   if (sqlOverride !== null) {
-    const check = validateSafeSelectSql(sqlOverride);
+    const check = validateStageQuerySql(stageCode, sqlOverride);
     if (!check.valid) {
       return res.status(400).json({ ok: false, error: check.error });
     }
@@ -65,9 +65,9 @@ router.post('/:stage/preview', async (req, res) => {
 });
 
 router.post('/:stage/reset', (req, res) => {
-  const stageCode = normalizeStage(req.params.stage);
+  const stageCode = normalizeQueryStage(req.params.stage);
   if (!stageCode) {
-    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG)' });
+    return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
   }
 
   const restored = resetQuery(stageCode);

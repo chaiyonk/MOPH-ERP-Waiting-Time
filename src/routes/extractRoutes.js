@@ -1,5 +1,11 @@
 const express = require('express');
-const { extractStage, clearStage, extractAll, extractDateRange } = require('../services/extractService');
+const {
+  runPreExtractTriageUpdate,
+  extractStage,
+  clearStage,
+  extractAll,
+  extractDateRange
+} = require('../services/extractService');
 const { isValidDate, getTodayBangkok, normalizeStage, expandDateRange } = require('../utils/validators');
 const { loadExtractConfig, saveExtractConfig } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
@@ -21,8 +27,9 @@ function createStageExtractHandler(stageCode) {
       return res.status(400).json({ ok: false, error: dt.error });
     }
     try {
+      const preExtract = await runPreExtractTriageUpdate(dt.date);
       const result = await extractStage(stageCode, dt.date);
-      return res.json({ ok: true, data: result });
+      return res.json({ ok: true, data: { ...result, preExtract } });
     } catch (err) {
       return res.status(500).json({
         ok: false,

@@ -1,4 +1,6 @@
 const STAGE_ORDER = ['SCR', 'PE', 'LAB', 'XRAY', 'DRUG'];
+const PRE_EXTRACT_ORDER = ['ER_TRIAGE'];
+const QUERY_TAB_ORDER = [...STAGE_ORDER, ...PRE_EXTRACT_ORDER];
 
 const DEFAULT_QUERIES = {
   SCR: {
@@ -153,10 +155,31 @@ WHERE a.create_date = ?
   AND b.vstdttm >= CONCAT(?, ' 08:00:00')
   AND b.vstdttm <= CONCAT(?, ' 16:00:00')
 GROUP BY b.vn, b.cln`
+  },
+  ER_TRIAGE: {
+    stage_code: 'ER_TRIAGE',
+    query_type: 'UPDATE',
+    label: 'อัปเดต ER Triage',
+    detail: 'อัปเดต triage_level ใน visit_period_datetime (รันก่อนดึงข้อมูลเสมอ)',
+    description: 'คำสั่ง UPDATE อัปเดต triage_level ของ ER (cln = 20100) ในตาราง visit_period_datetime จาก optriage — ระบบจะรันอัปเดตก่อนดึงข้อมูลเสมอ (ใช้ ? แทนวันที่เลือก หรือ CURDATE())',
+    sql: `UPDATE \`visit_period_datetime\` AS a
+       INNER JOIN \`optriage\` AS b
+               ON a.vn = b.vn
+       INNER JOIN \`ovst\` AS o
+               ON o.vn = a.vn
+SET    a.triage_level = b.triage,
+       a.d_update     = NOW()
+WHERE  a.cln = 20100
+  AND  a.visit_date >= ?
+  AND  a.visit_date <  DATE_ADD(?, INTERVAL 1 DAY)
+  AND  o.ovstost NOT IN (0, 3)
+  AND  b.triage IS NOT NULL`
   }
 };
 
 module.exports = {
   STAGE_ORDER,
+  PRE_EXTRACT_ORDER,
+  QUERY_TAB_ORDER,
   DEFAULT_QUERIES
 };

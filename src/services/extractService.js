@@ -1,7 +1,12 @@
 const { getPool } = require('../db/poolManager');
 const { loadQueries, loadExtractConfig } = require('../config/store');
 const { STAGE_ORDER } = require('../config/defaultQueries');
-const { validateSafeSelectSql, countPlaceholders, expandDateRange } = require('../utils/validators');
+const {
+  validateSafeSelectSql,
+  validateSafeUpdateSql,
+  countPlaceholders,
+  expandDateRange
+} = require('../utils/validators');
 const logger = require('../utils/logger');
 
 const CHUNK_SIZE = 300;
@@ -356,6 +361,76 @@ async function pruneIncompleteScrDrug(dateStr) {
   }
 }
 
+async function runPreExtractTriageUpdate(dateStr) {
+  const queries = loadQueries();
+  const cfg = queries.ER_TRIAGE;
+  if (!cfg || !cfg.sql || !cfg.sql.trim()) {
+    return { ok: true, skipped: true, date: dateStr, matchedRows: 0, changedRows: 0, durationMs: 0 };
+  }
+
+  const check = validateSafeUpdateSql(cfg.sql);
+  if (!check.valid) {
+    logger.error('EXTRACT-TRIAGE', 'ER_TRIAGE_INVALID_SQL', {
+      date: dateStr,
+      error: check.error
+    });
+    return { ok: false, date: dateStr, error: check.error, matchedRows: 0, changedRows: 0, durationMs: 0 };
+  }
+
+  const placeholderCount = countPlaceholders(check.cleanSql);
+  const params = Array(placeholderCount).fill(dateStr);
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+
+  logger.info('EXTRACT-TRIAGE', 'ER_TRIAGE_START', { date: dateStr });
+
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(check.cleanSql, params);
+    await conn.commit();
+
+    const durationMs = Date.now() - started;
+    const matchedRows = Number(result?.affectedRows || 0);
+    const changedRows = Number(result?.changedRows ?? matchedRows);
+
+    logger.info('EXTRACT-TRIAGE', 'ER_TRIAGE_OK', {
+      date: dateStr,
+      matched: matchedRows,
+      changed: changedRows,
+      durationMs
+    });
+
+    return {
+      ok: true,
+      stage_code: 'ER_TRIAGE',
+      date: dateStr,
+      matchedRows,
+      changedRows,
+      durationMs
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    const durationMs = Date.now() - started;
+    logger.error('EXTRACT-TRIAGE', 'ER_TRIAGE_FAILED', {
+      date: dateStr,
+      durationMs,
+      error: err.message
+    });
+    return {
+      ok: false,
+      stage_code: 'ER_TRIAGE',
+      date: dateStr,
+      matchedRows: 0,
+      changedRows: 0,
+      durationMs,
+      error: err.message
+    };
+  } finally {
+    conn.release();
+  }
+}
+
 async function extractAll(dateStr, options = {}) {
   const started = Date.now();
   const results = [];
@@ -373,6 +448,9 @@ async function extractAll(dateStr, options = {}) {
     stages: STAGE_ORDER.join(','),
     completeScrToDrugOnly: completeOnly
   });
+
+  // Always run ER Triage update first before extracting stages
+  const preExtract = await runPreExtractTriageUpdate(dateStr);
 
   for (const stage of STAGE_ORDER) {
     try {
@@ -412,6 +490,7 @@ async function extractAll(dateStr, options = {}) {
 
   return {
     date: dateStr,
+    preExtract,
     totalInserted,
     totalUpdated,
     totalDeleted: prunedRows,
@@ -465,6 +544,9 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     let dayFailed = 0;
     const stageResults = [];
 
+    // Always run ER Triage update first for each date before extracting stages
+    const preExtract = await runPreExtractTriageUpdate(dateStr);
+
     for (const stage of targetStages) {
       try {
         const res = await extractStage(stage, dateStr);
@@ -516,6 +598,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
 
     days.push({
       date: dateStr,
+      preExtract,
       insertedRows: dayInserted,
       updatedRows: dayUpdated,
       deletedRows: dayPrunedRows,
@@ -564,6 +647,63 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
   }
 
   const sqlToRun = typeof sqlOverride === 'string' && sqlOverride.trim() ? sqlOverride : stageConfig.sql;
+
+  // Handle UPDATE query preview safely via Dry-Run transaction (always rolled back)
+  if (stageCode === 'ER_TRIAGE' || stageConfig.query_type === 'UPDATE') {
+    const check = validateSafeUpdateSql(sqlToRun);
+    if (!check.valid) {
+      throw new Error(`SQL ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
+    }
+
+    const placeholderCount = countPlaceholders(check.cleanSql);
+    const params = Array(placeholderCount).fill(dateStr);
+    const pool = getPool();
+    const conn = await pool.getConnection();
+    const started = Date.now();
+
+    try {
+      await conn.beginTransaction();
+      const [result] = await conn.query(check.cleanSql, params);
+      await conn.rollback();
+
+      const durationMs = Date.now() - started;
+      const matchedRows = Number(result?.affectedRows || 0);
+      const changedRows = Number(result?.changedRows ?? matchedRows);
+
+      return {
+        stage_code: stageCode,
+        query_type: 'UPDATE',
+        dryRun: true,
+        date: dateStr,
+        affectedRows: matchedRows,
+        changedRows,
+        rowCount: 1,
+        columns: [
+          'ผลการทดสอบ (Dry-Run / Rollback)',
+          'วันที่',
+          'แถวที่ตรงเงื่อนไข (matched)',
+          'แถวที่จะถูกอัปเดต (changed)',
+          'เวลาที่ใช้ (ms)'
+        ],
+        rows: [
+          {
+            'ผลการทดสอบ (Dry-Run / Rollback)': 'คำสั่ง UPDATE ถูกต้อง (Rollback แล้ว ไม่กระทบข้อมูลจริง)',
+            'วันที่': dateStr,
+            'แถวที่ตรงเงื่อนไข (matched)': matchedRows,
+            'แถวที่จะถูกอัปเดต (changed)': changedRows,
+            'เวลาที่ใช้ (ms)': durationMs
+          }
+        ],
+        durationMs
+      };
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
   const check = validateSafeSelectSql(sqlToRun);
   if (!check.valid) {
     throw new Error(`SQL ไม่ผ่านการตรวจสอบความปลอดภัย: ${check.error}`);
@@ -579,6 +719,7 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
 
   return {
     stage_code: stageCode,
+    query_type: 'SELECT',
     date: dateStr,
     rowCount: rows.length,
     columns: (fields || []).map((f) => f.name),
@@ -588,6 +729,7 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
 }
 
 module.exports = {
+  runPreExtractTriageUpdate,
   extractStage,
   clearStage,
   extractAll,
