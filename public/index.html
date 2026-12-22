@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.11.0</span>
+          <span class="version-pill app-version-pill">v1.11.1</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
           <button type="button" id="btn-open-executive" class="btn btn-primary btn-sm exec-open-btn" title="ดูภาพรวม Heatmap และกราฟเวลารอคอยสำหรับผู้บริหารโดยไม่ต้องเข้าสู่ระบบ">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
@@ -83,14 +83,14 @@
               <line class="wt-clock-hand" x1="104" y1="82" x2="119" y2="88" stroke="#0d7a6f" stroke-width="2.4" stroke-linecap="round"/>
               <circle cx="104" cy="82" r="3.4" fill="#0d7a6f"/>
               <!-- Average Wait Pill -->
-              <rect x="46" y="131" width="116" height="19" rx="9.5" fill="#e6f5f3"/>
-              <text x="104" y="144" text-anchor="middle" class="wt-svg-pill-text">รอคอยเฉลี่ย 24 นาที</text>
+              <rect x="40" y="131" width="128" height="19" rx="9.5" fill="#e6f5f3"/>
+              <text id="login-svg-avg-wait" x="104" y="144" text-anchor="middle" class="wt-svg-pill-text">รอคอยเฉลี่ย - นาที</text>
 
               <!-- Top-Right: Hourly Waiting Time Bar Chart -->
               <rect x="196" y="26" width="336" height="132" rx="12" fill="#ffffff" stroke="#dde5ee" stroke-width="1"/>
-              <text x="212" y="46" class="wt-svg-section-title">แนวโน้มระยะเวลารอคอยรายชั่วโมง</text>
+              <text x="212" y="46" class="wt-svg-section-title">แนวโน้มผู้รับบริการรายชั่วโมง</text>
               <rect x="444" y="33" width="74" height="18" rx="9" fill="#fef3c7"/>
-              <text x="481" y="45" text-anchor="middle" class="wt-svg-peak-badge">Peak 10:00</text>
+              <text id="login-svg-peak-badge" x="481" y="45" text-anchor="middle" class="wt-svg-peak-badge">Peak -</text>
 
               <!-- Chart Gridlines & Target Line -->
               <line x1="212" y1="74" x2="516" y2="74" stroke="#edf2f7" stroke-width="1"/>
@@ -99,14 +99,14 @@
               <line x1="212" y1="134" x2="516" y2="134" stroke="#cbd5e1" stroke-width="1"/>
 
               <!-- Hourly Bars (08:00 - 15:00) -->
-              <rect x="218" y="106" width="24" height="28" rx="5" fill="url(#wtBarTeal)"/>
-              <rect x="256" y="84" width="24" height="50" rx="5" fill="url(#wtBarTeal)"/>
-              <rect x="294" y="66" width="24" height="68" rx="5" fill="url(#wtBarPeak)"/>
-              <rect x="332" y="76" width="24" height="58" rx="5" fill="url(#wtBarPeak)"/>
-              <rect x="370" y="98" width="24" height="36" rx="5" fill="url(#wtBarTeal)"/>
-              <rect x="408" y="90" width="24" height="44" rx="5" fill="url(#wtBarTeal)"/>
-              <rect x="446" y="102" width="24" height="32" rx="5" fill="url(#wtBarTeal)"/>
-              <rect x="484" y="112" width="24" height="22" rx="5" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-08" x="218" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-09" x="256" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-10" x="294" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-11" x="332" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-12" x="370" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-13" x="408" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-14" x="446" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
+              <rect id="login-svg-bar-15" x="484" y="128" width="24" height="6" rx="4" fill="url(#wtBarTeal)"/>
 
               <!-- Hour Labels -->
               <text x="230" y="149" text-anchor="middle" class="wt-svg-axis-label">08</text>
@@ -121,42 +121,43 @@
               <!-- Bottom: 5-Stage OPD Waiting Journey -->
               <rect x="28" y="174" width="504" height="112" rx="12" fill="#ffffff" stroke="#dde5ee" stroke-width="1"/>
               <text x="44" y="195" class="wt-svg-section-title">เส้นทางจุดบริการผู้ป่วยนอก (SCR → PE → LAB → XRAY → DRUG)</text>
+              <text id="login-svg-live-date" x="518" y="195" text-anchor="end" class="wt-svg-axis-label">ข้อมูลจริงวันนี้</text>
 
               <!-- Connecting Flow Track -->
               <line x1="78" y1="244" x2="482" y2="244" stroke="#dde5ee" stroke-width="4" stroke-linecap="round"/>
               <line class="wt-flow-line" x1="78" y1="244" x2="482" y2="244" stroke="url(#wtFlowGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="8 8"/>
 
               <!-- Stage 1: SCR -->
-              <rect x="51" y="207" width="54" height="17" rx="8.5" fill="#e6f5f3"/>
-              <text x="78" y="219" text-anchor="middle" class="wt-svg-time-pill">8 นาที</text>
+              <rect x="46" y="207" width="64" height="17" rx="8.5" fill="#e6f5f3"/>
+              <text id="login-svg-time-scr" x="78" y="219" text-anchor="middle" class="wt-svg-time-pill">- นาที</text>
               <circle cx="78" cy="244" r="15" fill="#0d7a6f"/>
               <text x="78" y="248" text-anchor="middle" class="wt-svg-stage-code">SCR</text>
               <text x="78" y="275" text-anchor="middle" class="wt-svg-stage-name">พยาบาลซักประวัติ</text>
 
               <!-- Stage 2: PE -->
-              <rect x="152" y="207" width="54" height="17" rx="8.5" fill="#fef3c7"/>
-              <text x="179" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-warn">18 นาที</text>
+              <rect x="147" y="207" width="64" height="17" rx="8.5" fill="#fef3c7"/>
+              <text id="login-svg-time-pe" x="179" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-warn">- นาที</text>
               <circle cx="179" cy="244" r="15" fill="#1d63b8"/>
               <text x="179" y="248" text-anchor="middle" class="wt-svg-stage-code">PE</text>
               <text x="179" y="275" text-anchor="middle" class="wt-svg-stage-name">พบแพทย์</text>
 
               <!-- Stage 3: LAB -->
-              <rect x="253" y="207" width="54" height="17" rx="8.5" fill="#e8f1fc"/>
-              <text x="280" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-info">15 นาที</text>
+              <rect x="248" y="207" width="64" height="17" rx="8.5" fill="#e8f1fc"/>
+              <text id="login-svg-time-lab" x="280" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-info">- นาที</text>
               <circle cx="280" cy="244" r="15" fill="#0f766e"/>
               <text x="280" y="248" text-anchor="middle" class="wt-svg-stage-code">LAB</text>
               <text x="280" y="275" text-anchor="middle" class="wt-svg-stage-name">ห้องแล็บ</text>
 
               <!-- Stage 4: XRAY -->
-              <rect x="354" y="207" width="54" height="17" rx="8.5" fill="#e8f1fc"/>
-              <text x="381" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-info">12 นาที</text>
+              <rect x="349" y="207" width="64" height="17" rx="8.5" fill="#e8f1fc"/>
+              <text id="login-svg-time-xray" x="381" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-info">- นาที</text>
               <circle cx="381" cy="244" r="15" fill="#0e7490"/>
               <text x="381" y="248" text-anchor="middle" class="wt-svg-stage-code">XRAY</text>
               <text x="381" y="275" text-anchor="middle" class="wt-svg-stage-name">รังสี</text>
 
               <!-- Stage 5: DRUG -->
-              <rect x="455" y="207" width="54" height="17" rx="8.5" fill="#dcfce7"/>
-              <text x="482" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-ok">10 นาที</text>
+              <rect x="450" y="207" width="64" height="17" rx="8.5" fill="#dcfce7"/>
+              <text id="login-svg-time-drug" x="482" y="219" text-anchor="middle" class="wt-svg-time-pill wt-svg-time-ok">- นาที</text>
               <circle cx="482" cy="244" r="15" fill="#15803d"/>
               <text x="482" y="248" text-anchor="middle" class="wt-svg-stage-code">DRUG</text>
               <text x="482" y="275" text-anchor="middle" class="wt-svg-stage-name">รับยา</text>
@@ -250,7 +251,7 @@
           <div>
             <div class="header-title-line">
               <h1>Dashboard สำหรับผู้บริหาร (Executive View)</h1>
-              <span class="version-pill app-version-pill">v1.11.0</span>
+              <span class="version-pill app-version-pill">v1.11.1</span>
               <span class="badge badge-info">Read-Only · Aggregate Only</span>
             </div>
             <p class="subtitle">ภาพรวมระยะเวลารอคอยและ Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง รอบเช้า (08:00–16:00 น.)</p>
@@ -451,7 +452,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.11.0</span>
+              <span class="version-pill app-version-pill">v1.11.1</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>

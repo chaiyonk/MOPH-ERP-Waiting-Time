@@ -3165,6 +3165,101 @@ if (el.resetPwForm) {
 }
 
 /* ==================== AUTH ==================== */
+function renderLoginJourneySvg(data) {
+  if (!data) return;
+  const avgEl = document.getElementById('login-svg-avg-wait');
+  const peakEl = document.getElementById('login-svg-peak-badge');
+  const dateEl = document.getElementById('login-svg-live-date');
+
+  if (avgEl) {
+    const avg = data.overall?.avg_wait_min;
+    avgEl.textContent = avg !== null && avg !== undefined
+      ? `รอคอยเฉลี่ย ${fmtNum(avg, 1)} นาที`
+      : 'ยังไม่มีข้อมูลวันนี้';
+  }
+
+  if (dateEl) {
+    const vnCount = Number(data.overall?.distinct_vn || 0);
+    dateEl.textContent = data.date
+      ? `${data.date} (${fmtNum(vnCount)} VN)`
+      : 'ข้อมูลจริงวันนี้';
+  }
+
+  // Update 5-stage OPD journey wait times (SCR -> PE -> LAB -> XRAY -> DRUG)
+  const stageMap = new Map(
+    (Array.isArray(data.stages) ? data.stages : []).map((s) => [String(s.stage_code || '').toUpperCase(), s])
+  );
+  STAGE_ORDER.forEach((code) => {
+    const node = document.getElementById(`login-svg-time-${code.toLowerCase()}`);
+    if (!node) return;
+    const st = stageMap.get(code);
+    const avg = st?.avg_wait_min;
+    node.textContent = avg !== null && avg !== undefined ? `${fmtNum(avg, 1)} นาที` : '- นาที';
+  });
+
+  // Update hourly bars (08:00 - 15:00) from real hourlyHeatmap.all
+  const hours = [8, 9, 10, 11, 12, 13, 14, 15];
+  const hourVn = new Map(hours.map((h) => [h, 0]));
+  for (const row of data.hourlyHeatmap?.all || []) {
+    const hr = Number(row.hour_slot);
+    if (hourVn.has(hr)) {
+      hourVn.set(hr, hourVn.get(hr) + (Number(row.distinct_vn) || 0));
+    }
+  }
+
+  let maxVn = 0;
+  let peakHour = null;
+  for (const [hr, cnt] of hourVn.entries()) {
+    if (cnt > maxVn) {
+      maxVn = cnt;
+      peakHour = hr;
+    }
+  }
+
+  if (peakEl) {
+    peakEl.textContent = peakHour !== null && maxVn > 0
+      ? `Peak ${String(peakHour).padStart(2, '0')}:00`
+      : 'Peak -';
+  }
+
+  const baseLineY = 134;
+  const maxBarHeight = 72;
+  const minBarHeight = 6;
+
+  hours.forEach((hr) => {
+    const bar = document.getElementById(`login-svg-bar-${String(hr).padStart(2, '0')}`);
+    if (!bar) return;
+    const cnt = hourVn.get(hr) || 0;
+    const h = maxVn > 0 && cnt > 0
+      ? Math.max(10, Math.round((cnt / maxVn) * maxBarHeight))
+      : minBarHeight;
+    bar.setAttribute('height', String(h));
+    bar.setAttribute('y', String(baseLineY - h));
+    bar.setAttribute(
+      'fill',
+      maxVn > 0 && cnt >= maxVn * 0.85 ? 'url(#wtBarPeak)' : 'url(#wtBarTeal)'
+    );
+  });
+}
+
+async function loadLoginLivePreview() {
+  try {
+    if (state.execSummary && state.execSummary.startDate === state.today && state.execSummary.endDate === state.today) {
+      renderLoginJourneySvg(state.execSummary);
+      return;
+    }
+    const targetDate = state.today || '';
+    const qs = targetDate ? `?startDate=${encodeURIComponent(targetDate)}&endDate=${encodeURIComponent(targetDate)}` : '';
+    const res = await fetch(`/api/public/executive${qs}`);
+    const payload = await res.json();
+    if (res.ok && payload.ok && payload.data) {
+      renderLoginJourneySvg(payload.data);
+    }
+  } catch {
+    // Keep neutral placeholders if DB is not yet configured
+  }
+}
+
 function showLoginView() {
   el.appShell.hidden = true;
   if (el.executiveView) el.executiveView.hidden = true;
@@ -3172,6 +3267,7 @@ function showLoginView() {
   el.loginError.hidden = true;
   el.loginUsername.value = '';
   el.loginPassword.value = '';
+  loadLoginLivePreview();
   requestAnimationFrame(() => el.loginUsername.focus());
 }
 
