@@ -17,13 +17,30 @@ function roundOrNull(val) {
   return Math.round(Number(val) * 100) / 100;
 }
 
-async function getDashboardSummary(startDate, endDate = startDate) {
+async function getDashboardSummary(startDate, endDate = startDate, options = {}) {
   const pool = getPool();
   const isRange = Boolean(endDate && endDate !== startDate);
   const dateWhere = isRange
     ? 'DATE(COALESCE(d_update, time_start)) BETWEEN ? AND ?'
     : DATE_FILTER;
   const dateParams = isRange ? [startDate, endDate] : [startDate];
+
+  const clinicFilter = Array.isArray(options.clinicFilter)
+    ? [...new Set(options.clinicFilter.map((c) => String(c ?? '').trim()).filter(Boolean))]
+    : [];
+  const heatmapClinicFilter = Array.isArray(options.heatmapClinicFilter)
+    ? [...new Set(options.heatmapClinicFilter.map((c) => String(c ?? '').trim()).filter(Boolean))]
+    : clinicFilter;
+
+  const baseWhere = clinicFilter.length > 0
+    ? `${dateWhere} AND TRIM(clinic_code) IN (${clinicFilter.map(() => '?').join(', ')})`
+    : dateWhere;
+  const baseParams = clinicFilter.length > 0 ? [...dateParams, ...clinicFilter] : dateParams;
+
+  const heatmapWhere = heatmapClinicFilter.length > 0
+    ? `${dateWhere} AND TRIM(clinic_code) IN (${heatmapClinicFilter.map(() => '?').join(', ')})`
+    : dateWhere;
+  const heatmapParams = heatmapClinicFilter.length > 0 ? [...dateParams, ...heatmapClinicFilter] : dateParams;
 
   const [overallRows] = await pool.query(
     `SELECT
@@ -36,8 +53,8 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        SUM(CASE WHEN time_start IS NULL OR time_end IS NULL THEN 1 ELSE 0 END) AS null_time_count,
        SUM(CASE WHEN time_start IS NOT NULL AND time_end IS NOT NULL AND TIMESTAMPDIFF(SECOND, time_start, time_end) < 0 THEN 1 ELSE 0 END) AS negative_time_count
      FROM visit_timestamp
-     WHERE ${dateWhere}`,
-    dateParams
+     WHERE ${baseWhere}`,
+    baseParams
   );
 
   const [stageRows] = await pool.query(
@@ -51,9 +68,9 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count,
        MAX(d_update) AS last_update
      FROM visit_timestamp
-     WHERE ${dateWhere}
+     WHERE ${baseWhere}
      GROUP BY stage_code`,
-    dateParams
+    baseParams
   );
 
   const [clinicRows] = await pool.query(
@@ -66,10 +83,10 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
      FROM visit_timestamp
-     WHERE ${dateWhere}
+     WHERE ${baseWhere}
      GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ')
      ORDER BY distinct_vn DESC, clinic_code ASC`,
-    dateParams
+    baseParams
   );
 
   const [clinicStageRows] = await pool.query(
@@ -83,10 +100,10 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        MAX(${VALID_WAIT_MIN_EXPR}) AS max_wait_min,
        SUM(CASE WHEN ${ANOMALY_EXPR} THEN 1 ELSE 0 END) AS anomaly_count
      FROM visit_timestamp
-     WHERE ${dateWhere}
+     WHERE ${baseWhere}
      GROUP BY COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'), stage_code
      ORDER BY clinic_code ASC, stage_code ASC`,
-    dateParams
+    baseParams
   );
 
   const [hourlyRows] = await pool.query(
@@ -101,14 +118,14 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
        AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
-     WHERE ${dateWhere}
+     WHERE ${heatmapWhere}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
      GROUP BY
        COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
        stage_code,
        HOUR(COALESCE(time_start, d_update))
      ORDER BY clinic_code ASC, hour_slot ASC`,
-    dateParams
+    heatmapParams
   );
 
   const [hourlyAllStagesRows] = await pool.query(
@@ -122,13 +139,13 @@ async function getDashboardSummary(startDate, endDate = startDate) {
        AVG(CASE WHEN ${OVER_30_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_30_avg_wait,
        AVG(CASE WHEN ${OVER_60_EXPR} THEN TIMESTAMPDIFF(SECOND, time_start, time_end) / 60.0 ELSE NULL END) AS over_60_avg_wait
      FROM visit_timestamp
-     WHERE ${dateWhere}
+     WHERE ${heatmapWhere}
        AND HOUR(COALESCE(time_start, d_update)) BETWEEN 8 AND 16
      GROUP BY
        COALESCE(NULLIF(TRIM(clinic_code), ''), 'ไม่ระบุ'),
        HOUR(COALESCE(time_start, d_update))
      ORDER BY clinic_code ASC, hour_slot ASC`,
-    dateParams
+    heatmapParams
   );
 
   const clinicNameMap = new Map();
@@ -176,6 +193,8 @@ async function getDashboardSummary(startDate, endDate = startDate) {
     date: endDate || startDate,
     startDate,
     endDate: endDate || startDate,
+    appliedClinicFilter: clinicFilter,
+    appliedHeatmapClinicFilter: heatmapClinicFilter,
     overall: {
       total_rows: Number(ov.total_rows || 0),
       distinct_vn: Number(ov.distinct_vn || 0),

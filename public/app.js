@@ -830,14 +830,14 @@ function describeDonutArc(cx, cy, rOuter, rInner, startAngle, endAngle) {
   ].join(' ');
 }
 
-function renderClinicChart(clinics, targetEl = el.chartClinic, { interactive = true } = {}) {
+function renderClinicChart(clinics, targetEl = el.chartClinic, { interactive = true, maxItems = 12 } = {}) {
   if (!targetEl) return;
   if (!clinics || clinics.length === 0) {
     targetEl.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูลคลินิกสำหรับวันที่เลือก</div>';
     return;
   }
 
-  const top = clinics.slice(0, 12);
+  const top = maxItems > 0 ? clinics.slice(0, maxItems) : clinics;
   const totalVn = top.reduce((sum, c) => sum + (Number(c.distinct_vn) || 0), 0);
   if (totalVn <= 0) {
     targetEl.innerHTML = '<div class="chart-empty">ยังไม่มีข้อมูล VN สำหรับวันที่เลือก</div>';
@@ -904,7 +904,7 @@ function renderClinicChart(clinics, targetEl = el.chartClinic, { interactive = t
       <svg viewBox="0 0 200 200" class="donut-svg" role="img" aria-label="กราฟวงกลมจำนวน VN และเวลารอคอยเฉลี่ยแยกตามคลินิก Top 12">
         ${slicesSvg}
         <text x="100" y="93" text-anchor="middle" font-size="18" font-weight="800" fill="#152232">${fmtNum(totalVn)}</text>
-        <text x="100" y="109" text-anchor="middle" font-size="10" font-weight="600" fill="#55657a">VN (Top ${top.length})</text>
+        <text x="100" y="109" text-anchor="middle" font-size="10" font-weight="600" fill="#55657a">VN (${top.length} คลินิก)</text>
         <text x="100" y="124" text-anchor="middle" font-size="10" font-weight="700" fill="#0d7a6f">เฉลี่ย ${fmtNum(overallAvg, 1)} น.</text>
       </svg>
       <div class="donut-legend">${legendHtml}</div>
@@ -2765,10 +2765,28 @@ async function loadExecutiveDashboard(startOverride = null, endOverride = null) 
     el.execKpiAnomalyDetail.textContent = `NULL: ${fmtNum(data.overall.null_time_count)} | ติดลบ: ${fmtNum(data.overall.negative_time_count)}`;
 
     renderStageChart(data.stages, el.execChartStage);
-    renderClinicChart(data.clinics, el.execChartClinic, { interactive: false });
+    const scrFilter = Array.isArray(data.appliedClinicFilter) ? data.appliedClinicFilter : [];
+    const execClinicBadge = document.getElementById('exec-clinic-filter-badge');
+    const execClinicTitle = document.getElementById('exec-clinic-chart-title');
+    if (execClinicBadge) {
+      execClinicBadge.textContent = scrFilter.length > 0
+        ? `คลินิก SCR (${fmtNum(scrFilter.length)})`
+        : 'ทุกคลินิก (Top 12)';
+      execClinicBadge.className = `badge ${scrFilter.length > 0 ? 'badge-info' : 'badge-neutral'}`;
+    }
+    if (execClinicTitle) {
+      execClinicTitle.textContent = scrFilter.length > 0
+        ? 'จำนวน VN & เวลารอคอยเฉลี่ย แยกตามคลินิก'
+        : 'จำนวน VN & เวลารอคอยเฉลี่ย แยกตามคลินิก (Top 12)';
+    }
+    renderClinicChart(data.clinics, el.execChartClinic, {
+      interactive: false,
+      maxItems: scrFilter.length > 0 ? 0 : 12
+    });
     renderExecutiveHeatmap();
     const rangeLabel = start === end ? start : `${start} ถึง ${end} (${data.totalDays || 1} วัน)`;
-    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `ข้อมูลช่วง ${rangeLabel} · อัปเดต: ${fmtDateTime(new Date().toISOString())}`;
+    const filterNote = scrFilter.length > 0 ? ` · กรองตามคลินิก SCR (${fmtNum(scrFilter.length)} คลินิก)` : '';
+    if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `ข้อมูลช่วง ${rangeLabel}${filterNote} · อัปเดต: ${fmtDateTime(new Date().toISOString())}`;
   } catch (err) {
     if (el.execUpdatedLabel) el.execUpdatedLabel.textContent = `โหลดข้อมูลไม่สำเร็จ: ${err.message}`;
     el.execClinicHeatmapTbody.innerHTML = `<tr><td colspan="12" class="empty-cell text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</td></tr>`;

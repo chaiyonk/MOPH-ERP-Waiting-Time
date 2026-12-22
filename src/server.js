@@ -23,6 +23,7 @@ const { closePool } = require('./db/poolManager');
 const { getTodayBangkok, isValidDate, expandDateRange } = require('./utils/validators');
 const { getDashboardSummary } = require('./services/dashboardService');
 const { getMophConfig } = require('./services/mophService');
+const { loadExtractConfig } = require('./config/store');
 const { startScheduler, stopScheduler } = require('./services/schedulerService');
 const logger = require('./utils/logger');
 const pkg = require('../package.json');
@@ -68,7 +69,9 @@ app.get('/api/public/executive', apiRateLimiter, async (req, res) => {
     return res.status(400).json({ ok: false, error: check.error });
   }
   try {
-    const summary = await getDashboardSummary(startDate, endDate);
+    const extractCfg = loadExtractConfig();
+    const scrClinics = Array.isArray(extractCfg.clinicsByStage?.SCR) ? extractCfg.clinicsByStage.SCR : [];
+    const summary = await getDashboardSummary(startDate, endDate, { clinicFilter: scrClinics });
     return res.json({
       ok: true,
       data: {
@@ -76,6 +79,7 @@ app.get('/api/public/executive', apiRateLimiter, async (req, res) => {
         startDate: summary.startDate,
         endDate: summary.endDate,
         totalDays: check.dates.length,
+        appliedClinicFilter: summary.appliedClinicFilter,
         overall: summary.overall,
         stages: summary.stages,
         clinics: summary.clinics,

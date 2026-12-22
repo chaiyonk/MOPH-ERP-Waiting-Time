@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDashboardSummary, getRawRecords, deleteAnomalyRecordsByIds } = require('../services/dashboardService');
 const { isValidDate, getTodayBangkok, normalizeStage } = require('../utils/validators');
+const { loadExtractConfig } = require('../config/store');
 
 const router = express.Router();
 
@@ -11,7 +12,9 @@ router.get('/summary', async (req, res) => {
   }
 
   try {
-    const data = await getDashboardSummary(dateStr);
+    const extractCfg = loadExtractConfig();
+    const scrClinics = Array.isArray(extractCfg.clinicsByStage?.SCR) ? extractCfg.clinicsByStage.SCR : [];
+    const data = await getDashboardSummary(dateStr, dateStr, { heatmapClinicFilter: scrClinics });
     return res.json({ ok: true, data });
   } catch (err) {
     return res.status(500).json({
