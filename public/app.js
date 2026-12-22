@@ -244,6 +244,8 @@ const el = {
   submitResBody: document.getElementById('submit-res-body'),
   btnRefreshHistory: document.getElementById('btn-refresh-history'),
   historyTbody: document.getElementById('history-tbody'),
+  btnRefreshDashboardHistory: document.getElementById('btn-refresh-dashboard-history'),
+  dashboardHistoryTbody: document.getElementById('dashboard-history-tbody'),
   submitCliLog: document.getElementById('submit-cli-log'),
   btnRefreshSubmitLogs: document.getElementById('btn-refresh-submit-logs'),
 
@@ -2012,12 +2014,14 @@ async function loadSubmitHistory() {
     updateSubmitPreview();
 
     const list = data.history || [];
+    const emptyHtml = '<tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>';
     if (list.length === 0) {
-      el.historyTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>';
+      if (el.historyTbody) el.historyTbody.innerHTML = emptyHtml;
+      if (el.dashboardHistoryTbody) el.dashboardHistoryTbody.innerHTML = emptyHtml;
       return;
     }
 
-    el.historyTbody.innerHTML = list.map((item) => {
+    const rowsHtml = list.map((item) => {
       const respStr = item.errorMessage
         ? item.errorMessage
         : typeof item.responseBody === 'string'
@@ -2041,12 +2045,18 @@ async function loadSubmitHistory() {
         </tr>
       `;
     }).join('');
+
+    if (el.historyTbody) el.historyTbody.innerHTML = rowsHtml;
+    if (el.dashboardHistoryTbody) el.dashboardHistoryTbody.innerHTML = rowsHtml;
   } catch (err) {
     showToast(`โหลดประวัติการส่งไม่สำเร็จ: ${err.message}`, 'error');
   }
 }
 
 el.btnRefreshHistory.addEventListener('click', loadSubmitHistory);
+if (el.btnRefreshDashboardHistory) {
+  el.btnRefreshDashboardHistory.addEventListener('click', loadSubmitHistory);
+}
 
 /* ==================== CLI LOGS ==================== */
 function startCliLogPolling(tag, targetEl, emptyText, intervalMs = 700) {

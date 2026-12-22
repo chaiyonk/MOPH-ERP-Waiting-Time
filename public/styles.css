@@ -2080,6 +2080,18 @@ td.col-check input[type="checkbox"] {
   gap: 6px;
 }
 
+/* Submit Inline History (under CLI Log in Auto-Submit Runner card) */
+.submit-inline-history {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.table-wrapper-compact {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
 /* Toasts */
 .toast-container {
   position: fixed;

@@ -14,7 +14,7 @@
       <div class="login-top-header-inner">
         <span class="login-top-title">
           <strong>MOPH-ERP Waiting Time Dashboard</strong>
-          <span class="version-pill app-version-pill">v1.9.0</span>
+          <span class="version-pill app-version-pill">v1.9.1</span>
           <span class="muted-text">· Open-Source สำหรับโรงพยาบาล</span>
           <button type="button" id="btn-open-executive" class="btn btn-primary btn-sm exec-open-btn" title="ดูภาพรวม Heatmap และกราฟเวลารอคอยสำหรับผู้บริหารโดยไม่ต้องเข้าสู่ระบบ">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
@@ -250,7 +250,7 @@
           <div>
             <div class="header-title-line">
               <h1>Dashboard สำหรับผู้บริหาร (Executive View)</h1>
-              <span class="version-pill app-version-pill">v1.9.0</span>
+              <span class="version-pill app-version-pill">v1.9.1</span>
               <span class="badge badge-info">Read-Only · Aggregate Only</span>
             </div>
             <p class="subtitle">ภาพรวมระยะเวลารอคอยและ Heatmap ความหนาแน่นผู้รับบริการรายชั่วโมง รอบเช้า (08:00–16:00 น.)</p>
@@ -451,7 +451,7 @@
           <div>
             <div class="header-title-line">
               <h1>MOPH-ERP Waiting Time Dashboard</h1>
-              <span class="version-pill app-version-pill">v1.9.0</span>
+              <span class="version-pill app-version-pill">v1.9.1</span>
               <span class="open-source-tag">Open-Source สำหรับโรงพยาบาล</span>
             </div>
             <p class="subtitle">จัดการ ดึงข้อมูล ตรวจสอบ และส่งข้อมูลระยะเวลารอคอย Clinic รอบเช้า (08:00–16:00)</p>
@@ -637,6 +637,31 @@
                   </div>
                 </div>
                 <pre id="submit-cli-log" class="cli-log-body">ยังไม่มีรายการ Log (รอคำสั่งส่งข้อมูล...)</pre>
+              </div>
+
+              <div class="submit-inline-history">
+                <div class="card-header-compact">
+                  <h3 id="dashboard-history-caption">ประวัติการส่งข้อมูลย้อนหลัง</h3>
+                  <button type="button" id="btn-refresh-dashboard-history" class="btn btn-ghost btn-sm">รีเฟรชประวัติ</button>
+                </div>
+                <div tabindex="0" role="region" aria-labelledby="dashboard-history-caption" class="table-wrapper table-wrapper-compact">
+                  <table id="dashboard-history-table">
+                    <caption class="sr-only">ตารางประวัติการส่งข้อมูลเข้า MOPH-ERP</caption>
+                    <thead>
+                      <tr>
+                        <th>เวลาที่ส่ง</th>
+                        <th>วันที่ข้อมูล</th>
+                        <th class="num">จำนวนแถว</th>
+                        <th>HTTP Status</th>
+                        <th class="num">เวลาที่ใช้ (ms)</th>
+                        <th>ผลลัพธ์ / Response</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dashboard-history-tbody">
+                      <tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการส่งข้อมูล</td></tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
