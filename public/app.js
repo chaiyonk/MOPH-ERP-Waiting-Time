@@ -30,6 +30,7 @@ const state = {
   execHeatmapMode: 'standard',
   execHeatmapThreshold: 30,
   completeScrToDrugOnly: false,
+  autoDeleteAnomalies: false,
   selectedAnomalyIds: new Set(),
   clinicList: [],
   activeClinicStage: 'SCR',
@@ -141,6 +142,9 @@ const el = {
   extractCompleteBar: document.getElementById('extract-complete-bar'),
   switchCompleteScrDrug: document.getElementById('switch-complete-scr-drug'),
   badgeCompleteScrDrug: document.getElementById('badge-complete-scr-drug'),
+  autoDeleteAnomalyBar: document.getElementById('auto-delete-anomaly-bar'),
+  switchAutoDeleteAnomalies: document.getElementById('switch-auto-delete-anomalies'),
+  badgeAutoDeleteAnomalies: document.getElementById('badge-auto-delete-anomalies'),
   btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
   rangeStageSelect: document.getElementById('range-stage-select'),
   btnExtractRange: document.getElementById('btn-extract-range'),
@@ -1971,10 +1975,14 @@ el.btnResetSql.addEventListener('click', async () => {
   }
 });
 
-/* ==================== EXTRACT OPTIONS (SCR-DRUG COMPLETE FILTER) ==================== */
+/* ==================== EXTRACT OPTIONS (SCR-DRUG & AUTO-DELETE ANOMALIES) ==================== */
 if (!SUPPORTS_NATIVE_SWITCH && el.switchCompleteScrDrug) {
   el.switchCompleteScrDrug.classList.add('switch-fallback');
   el.switchCompleteScrDrug.setAttribute('role', 'switch');
+}
+if (!SUPPORTS_NATIVE_SWITCH && el.switchAutoDeleteAnomalies) {
+  el.switchAutoDeleteAnomalies.classList.add('switch-fallback');
+  el.switchAutoDeleteAnomalies.setAttribute('role', 'switch');
 }
 
 function renderExtractOptions(enabled) {
@@ -1993,10 +2001,27 @@ function renderExtractOptions(enabled) {
   }
 }
 
+function renderAutoDeleteAnomaliesOption(enabled) {
+  state.autoDeleteAnomalies = Boolean(enabled);
+  if (el.switchAutoDeleteAnomalies) {
+    el.switchAutoDeleteAnomalies.checked = state.autoDeleteAnomalies;
+  }
+  if (el.autoDeleteAnomalyBar) {
+    el.autoDeleteAnomalyBar.classList.toggle('is-active', state.autoDeleteAnomalies);
+  }
+  if (el.badgeAutoDeleteAnomalies) {
+    el.badgeAutoDeleteAnomalies.textContent = state.autoDeleteAnomalies
+      ? 'เปิดอยู่ (ลบอัตโนมัติ)'
+      : 'ปิดอยู่';
+    el.badgeAutoDeleteAnomalies.className = `badge ${state.autoDeleteAnomalies ? 'badge-success' : 'badge-neutral'}`;
+  }
+}
+
 async function loadExtractOptions() {
   try {
     const { data } = await apiFetch('/api/extract/options');
     renderExtractOptions(Boolean(data?.completeScrToDrugOnly));
+    renderAutoDeleteAnomaliesOption(Boolean(data?.autoDeleteAnomalies));
   } catch {
     // Ignore if unavailable before auth
   }
@@ -2018,6 +2043,46 @@ if (el.switchCompleteScrDrug) {
       showToast(`บันทึกการตั้งค่าไม่สำเร็จ: ${err.message}`, 'error');
     } finally {
       el.switchCompleteScrDrug.disabled = false;
+    }
+  });
+}
+
+if (el.switchAutoDeleteAnomalies) {
+  el.switchAutoDeleteAnomalies.addEventListener('change', async () => {
+    const wantOn = el.switchAutoDeleteAnomalies.checked;
+    el.switchAutoDeleteAnomalies.disabled = true;
+    try {
+      const res = await apiFetch('/api/extract/options', {
+        method: 'PUT',
+        body: JSON.stringify({ autoDeleteAnomalies: wantOn })
+      });
+      renderAutoDeleteAnomaliesOption(Boolean(res.data?.autoDeleteAnomalies));
+
+      if (wantOn) {
+        const startDate = state.startDate || state.date;
+        const endDate = state.endDate || state.date;
+        const cleanRes = await apiFetch('/api/extract/cleanup-anomalies', {
+          method: 'POST',
+          body: JSON.stringify({ startDate, endDate })
+        });
+        const deleted = Number(cleanRes.data?.deletedRows || 0);
+        showToast(
+          deleted > 0
+            ? `เปิด Auto ลบเวลาผิดปกติแล้ว และลบรายการผิดปกติทันที ${fmtNum(deleted)} รายการ`
+            : 'เปิด Auto ลบเวลาผิดปกติแล้ว (ไม่พบรายการผิดปกติในช่วงวันที่นี้)'
+        );
+        await Promise.all([
+          loadDashboard(),
+          loadCliLogs('EXTRACT', el.extractCliLog, 'ยังไม่มีรายการ Log (รอคำสั่งดึงข้อมูล...)')
+        ]);
+      } else {
+        showToast(res.message || 'ปิดโหมดลบรายการเวลาผิดปกติอัตโนมัติแล้ว');
+      }
+    } catch (err) {
+      renderAutoDeleteAnomaliesOption(!wantOn);
+      showToast(`บันทึกการตั้งค่าไม่สำเร็จ: ${err.message}`, 'error');
+    } finally {
+      el.switchAutoDeleteAnomalies.disabled = false;
     }
   });
 }

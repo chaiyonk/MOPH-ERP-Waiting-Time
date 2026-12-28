@@ -356,6 +356,7 @@ function loadExtractConfig() {
 
   return {
     completeScrToDrugOnly: Boolean(saved?.completeScrToDrugOnly),
+    autoDeleteAnomalies: Boolean(saved?.autoDeleteAnomalies),
     clinicsByStage,
     selectedClinics: clinicsByStage.SCR || [],
     updatedAt: saved?.updatedAt || null
@@ -368,6 +369,10 @@ function saveExtractConfig(config) {
     typeof config?.completeScrToDrugOnly === 'boolean'
       ? config.completeScrToDrugOnly
       : existing.completeScrToDrugOnly;
+  const nextAutoDeleteAnomalies =
+    typeof config?.autoDeleteAnomalies === 'boolean'
+      ? config.autoDeleteAnomalies
+      : existing.autoDeleteAnomalies;
 
   const nextByStage = { ...existing.clinicsByStage };
 
@@ -388,6 +393,7 @@ function saveExtractConfig(config) {
 
   const toStore = {
     completeScrToDrugOnly: nextComplete,
+    autoDeleteAnomalies: nextAutoDeleteAnomalies,
     clinicsByStage: nextByStage,
     updatedAt: new Date().toISOString()
   };

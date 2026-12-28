@@ -4,9 +4,11 @@ const {
   appendSubmitHistory,
   loadMophConfig,
   saveMophConfig,
-  resetMophConfig
+  resetMophConfig,
+  loadExtractConfig
 } = require('../config/store');
 const { getDashboardSummary } = require('./dashboardService');
+const { purgeAnomalyRecords } = require('./extractService');
 const { expandDateRange } = require('../utils/validators');
 const logger = require('../utils/logger');
 
@@ -146,6 +148,23 @@ async function submitToMophErp(dateStr) {
     method: 'POST',
     url: targetUrl
   });
+
+  try {
+    if (loadExtractConfig().autoDeleteAnomalies) {
+      const cleanup = await purgeAnomalyRecords(dateStr);
+      if (cleanup.deletedRows > 0) {
+        logger.warn('MOPH-SUBMIT', 'AUTO_CLEANED_ANOMALIES', {
+          date: dateStr,
+          deleted: cleanup.deletedRows
+        });
+      }
+    }
+  } catch (cleanErr) {
+    logger.error('MOPH-SUBMIT', 'AUTO_CLEAN_FAILED', {
+      date: dateStr,
+      error: cleanErr.message
+    });
+  }
 
   try {
     const summary = await getDashboardSummary(dateStr);

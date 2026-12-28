@@ -11,6 +11,8 @@ const logger = require('../utils/logger');
 
 const CHUNK_SIZE = 300;
 const KEY_COLUMNS = ['vn', 'stage_code', 'd_update'];
+const ANOMALY_EXPR =
+  '(time_start IS NULL OR time_end IS NULL OR TIMESTAMPDIFF(SECOND, time_start, time_end) < 0)';
 
 function buildCompositeKey(vn, stageCode, dUpdate) {
   const vnPart = vn === null || vn === undefined ? '__NULL__' : String(vn).trim();
@@ -446,6 +448,59 @@ async function runPreExtractTriageUpdate(dateStr) {
   }
 }
 
+async function purgeAnomalyRecords(startDate, endDate = startDate) {
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const started = Date.now();
+  const isRange = Boolean(endDate && endDate !== startDate);
+  const dateWhere = isRange
+    ? 'DATE(COALESCE(d_update, time_start)) BETWEEN ? AND ?'
+    : 'DATE(COALESCE(d_update, time_start)) = ?';
+  const params = isRange ? [startDate, endDate] : [startDate];
+
+  try {
+    await conn.beginTransaction();
+    const [delRes] = await conn.query(
+      `DELETE FROM visit_timestamp
+       WHERE ${dateWhere}
+         AND ${ANOMALY_EXPR}`,
+      params
+    );
+    await conn.commit();
+
+    const deletedRows = delRes.affectedRows || 0;
+    const durationMs = Date.now() - started;
+    if (deletedRows > 0) {
+      logger.warn('EXTRACT-CLEANUP', 'AUTO_DELETE_ANOMALIES', {
+        date: isRange ? `${startDate}..${endDate}` : startDate,
+        deleted: deletedRows,
+        durationMs
+      });
+    } else {
+      logger.info('EXTRACT-CLEANUP', 'NO_ANOMALIES', {
+        date: isRange ? `${startDate}..${endDate}` : startDate,
+        durationMs
+      });
+    }
+
+    return {
+      startDate,
+      endDate: endDate || startDate,
+      deletedRows,
+      durationMs
+    };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    logger.error('EXTRACT-CLEANUP', 'AUTO_DELETE_FAILED', {
+      date: isRange ? `${startDate}..${endDate}` : startDate,
+      error: err.message
+    });
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 async function extractAll(dateStr, options = {}) {
   const started = Date.now();
   const results = [];
@@ -457,11 +512,16 @@ async function extractAll(dateStr, options = {}) {
     typeof options.completeScrToDrugOnly === 'boolean'
       ? options.completeScrToDrugOnly
       : savedCfg.completeScrToDrugOnly;
+  const autoDeleteAnomalies =
+    typeof options.autoDeleteAnomalies === 'boolean'
+      ? options.autoDeleteAnomalies
+      : savedCfg.autoDeleteAnomalies;
 
   logger.info('EXTRACT-ALL', 'START', {
     date: dateStr,
     stages: STAGE_ORDER.join(','),
-    completeScrToDrugOnly: completeOnly
+    completeScrToDrugOnly: completeOnly,
+    autoDeleteAnomalies
   });
 
   // Always run ER Triage update first before extracting stages
@@ -492,6 +552,12 @@ async function extractAll(dateStr, options = {}) {
     prunedVns = prune.removedVns;
   }
 
+  let anomalyDeletedRows = 0;
+  if (autoDeleteAnomalies) {
+    const cleanup = await purgeAnomalyRecords(dateStr);
+    anomalyDeletedRows = cleanup.deletedRows;
+  }
+
   const durationMs = Date.now() - started;
   const logFn = failedCount > 0 ? logger.warn : logger.info;
   logFn('EXTRACT-ALL', 'DONE', {
@@ -499,6 +565,7 @@ async function extractAll(dateStr, options = {}) {
     totalInserted,
     totalUpdated,
     prunedRows,
+    anomalyDeletedRows,
     failedCount,
     durationMs
   });
@@ -508,10 +575,12 @@ async function extractAll(dateStr, options = {}) {
     preExtract,
     totalInserted,
     totalUpdated,
-    totalDeleted: prunedRows,
+    totalDeleted: prunedRows + anomalyDeletedRows,
     prunedRows,
     prunedVns,
+    anomalyDeletedRows,
     completeScrToDrugOnly: completeOnly,
+    autoDeleteAnomalies,
     failedCount,
     durationMs,
     results
@@ -532,12 +601,17 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     typeof options.completeScrToDrugOnly === 'boolean'
       ? options.completeScrToDrugOnly
       : savedCfg.completeScrToDrugOnly;
+  const autoDeleteAnomalies =
+    typeof options.autoDeleteAnomalies === 'boolean'
+      ? options.autoDeleteAnomalies
+      : savedCfg.autoDeleteAnomalies;
 
   const started = Date.now();
   let totalInserted = 0;
   let totalUpdated = 0;
   let totalPrunedRows = 0;
   let totalPrunedVns = 0;
+  let totalAnomalyDeletedRows = 0;
   let failedCount = 0;
   const days = [];
 
@@ -546,7 +620,8 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     endDate,
     days: expanded.dates.length,
     stages: targetStages.join(','),
-    completeScrToDrugOnly: completeOnly
+    completeScrToDrugOnly: completeOnly,
+    autoDeleteAnomalies
   });
 
   for (let i = 0; i < expanded.dates.length; i++) {
@@ -556,6 +631,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     let dayUpdated = 0;
     let dayPrunedRows = 0;
     let dayPrunedVns = 0;
+    let dayAnomalyDeletedRows = 0;
     let dayFailed = 0;
     const stageResults = [];
 
@@ -595,10 +671,26 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
       }
     }
 
+    if (autoDeleteAnomalies) {
+      try {
+        const cleanup = await purgeAnomalyRecords(dateStr);
+        dayAnomalyDeletedRows = cleanup.deletedRows;
+      } catch (err) {
+        dayFailed += 1;
+        stageResults.push({
+          ok: false,
+          stage_code: 'CLEANUP_ANOMALIES',
+          date: dateStr,
+          error: err.message
+        });
+      }
+    }
+
     totalInserted += dayInserted;
     totalUpdated += dayUpdated;
     totalPrunedRows += dayPrunedRows;
     totalPrunedVns += dayPrunedVns;
+    totalAnomalyDeletedRows += dayAnomalyDeletedRows;
     failedCount += dayFailed;
 
     logger.info('EXTRACT-RANGE', 'DAY_DONE', {
@@ -607,6 +699,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
       inserted: dayInserted,
       updated: dayUpdated,
       prunedRows: dayPrunedRows,
+      anomalyDeletedRows: dayAnomalyDeletedRows,
       failed: dayFailed,
       durationMs: Date.now() - dayStarted
     });
@@ -616,9 +709,10 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
       preExtract,
       insertedRows: dayInserted,
       updatedRows: dayUpdated,
-      deletedRows: dayPrunedRows,
+      deletedRows: dayPrunedRows + dayAnomalyDeletedRows,
       prunedRows: dayPrunedRows,
       prunedVns: dayPrunedVns,
+      anomalyDeletedRows: dayAnomalyDeletedRows,
       failedCount: dayFailed,
       results: stageResults
     });
@@ -633,6 +727,7 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     totalInserted,
     totalUpdated,
     totalPrunedRows,
+    totalAnomalyDeletedRows,
     failedCount,
     durationMs
   });
@@ -643,11 +738,13 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
     totalDays: expanded.dates.length,
     stages: targetStages,
     completeScrToDrugOnly: completeOnly,
+    autoDeleteAnomalies,
     totalInserted,
     totalUpdated,
-    totalDeleted: totalPrunedRows,
+    totalDeleted: totalPrunedRows + totalAnomalyDeletedRows,
     totalPrunedRows,
     totalPrunedVns,
+    totalAnomalyDeletedRows,
     failedCount,
     durationMs,
     days
@@ -745,6 +842,7 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
 
 module.exports = {
   runPreExtractTriageUpdate,
+  purgeAnomalyRecords,
   extractStage,
   clearStage,
   extractAll,

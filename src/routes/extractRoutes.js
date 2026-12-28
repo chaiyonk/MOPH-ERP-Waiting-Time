@@ -1,6 +1,7 @@
 const express = require('express');
 const {
   runPreExtractTriageUpdate,
+  purgeAnomalyRecords,
   extractStage,
   clearStage,
   extractAll,
@@ -36,7 +37,12 @@ function createStageExtractHandler(stageCode) {
     try {
       const preExtract = await runPreExtractTriageUpdate(dt.date);
       const result = await extractStage(stageCode, dt.date);
-      return res.json({ ok: true, data: { ...result, preExtract } });
+      let anomalyDeletedRows = 0;
+      if (loadExtractConfig().autoDeleteAnomalies) {
+        const cleanup = await purgeAnomalyRecords(dt.date);
+        anomalyDeletedRows = cleanup.deletedRows;
+      }
+      return res.json({ ok: true, data: { ...result, preExtract, anomalyDeletedRows } });
     } catch (err) {
       return res.status(500).json({
         ok: false,
@@ -84,12 +90,16 @@ router.get('/options', (_req, res) => {
 });
 
 router.put('/options', (req, res) => {
-  const { completeScrToDrugOnly, stage, selectedClinics, clinicsByStage } = req.body || {};
+  const { completeScrToDrugOnly, autoDeleteAnomalies, stage, selectedClinics, clinicsByStage } = req.body || {};
   const payload = {};
   let normalizedStage = null;
 
   if (typeof completeScrToDrugOnly === 'boolean') {
     payload.completeScrToDrugOnly = completeScrToDrugOnly;
+  }
+
+  if (typeof autoDeleteAnomalies === 'boolean') {
+    payload.autoDeleteAnomalies = autoDeleteAnomalies;
   }
 
   if (clinicsByStage !== undefined) {
@@ -132,6 +142,7 @@ router.put('/options', (req, res) => {
 
   logger.info('EXTRACT-CONFIG', 'UPDATED', {
     completeScrToDrugOnly: saved.completeScrToDrugOnly,
+    autoDeleteAnomalies: saved.autoDeleteAnomalies,
     stage: normalizedStage || (payload.clinicsByStage ? 'MULTI' : 'ALL'),
     clinicsSummary: STAGE_ORDER.map((st) => `${st}:${(saved.clinicsByStage[st] || []).length}`).join(',')
   });
@@ -149,6 +160,10 @@ router.put('/options', (req, res) => {
     message = cnt > 0
       ? `บันทึกการเลือกคลินิกเรียบร้อยแล้ว (${cnt} คลินิก)`
       : 'ล้างการกรองคลินิกเรียบร้อยแล้ว (ดึงทุกคลินิก)';
+  } else if (typeof autoDeleteAnomalies === 'boolean' && completeScrToDrugOnly === undefined) {
+    message = saved.autoDeleteAnomalies
+      ? 'เปิดโหมดลบรายการเวลาผิดปกติ (NULL / ติดลบ) อัตโนมัติแล้ว'
+      : 'ปิดโหมดลบรายการเวลาผิดปกติอัตโนมัติแล้ว';
   } else if (typeof completeScrToDrugOnly === 'boolean' && selectedClinics === undefined) {
     message = saved.completeScrToDrugOnly
       ? 'เปิดโหมดดึงและส่งเฉพาะ VN ที่ข้อมูลครบ SCR–DRUG แล้ว'
@@ -160,6 +175,31 @@ router.put('/options', (req, res) => {
     message,
     data: saved
   });
+});
+
+// Immediately clean up NULL / negative-time anomaly rows for a date or date range
+router.post('/cleanup-anomalies', async (req, res) => {
+  const startDate = req.body?.startDate || req.body?.date || getTodayBangkok();
+  const endDate = req.body?.endDate || startDate;
+  const check = expandDateRange(startDate, endDate);
+  if (!check.valid) {
+    return res.status(400).json({ ok: false, error: check.error });
+  }
+  try {
+    const result = await purgeAnomalyRecords(startDate, endDate);
+    return res.json({
+      ok: true,
+      message: result.deletedRows > 0
+        ? `ลบรายการเวลาผิดปกติ (NULL / ติดลบ) เรียบร้อยแล้ว ${result.deletedRows} รายการ`
+        : 'ไม่พบรายการเวลาผิดปกติในช่วงวันที่ที่เลือก',
+      data: result
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'ไม่สามารถลบรายการเวลาผิดปกติได้'
+    });
+  }
 });
 
 // Explicit per-service extract routes
