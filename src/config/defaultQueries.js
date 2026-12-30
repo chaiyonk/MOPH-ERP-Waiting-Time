@@ -89,7 +89,8 @@ WHERE b.vstdttm >= CONCAT(?, ' 00:00:00')
   ) AS d_update
 FROM lbbk a
 INNER JOIN ovst b ON a.vn = b.vn
-WHERE DATE(b.vstdttm) = ?
+WHERE b.vstdttm >= CONCAT(?, ' 00:00:00')
+  AND b.vstdttm < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
   AND TIME(b.vstdttm) BETWEEN '08:00:00' AND '16:00:00'`
   },
   XRAY: {
@@ -116,7 +117,8 @@ WHERE DATE(b.vstdttm) = ?
   ) AS d_update
 FROM xryrgt a
 INNER JOIN ovst b ON a.vn = b.vn
-WHERE DATE(b.vstdttm) = ?
+WHERE b.vstdttm >= CONCAT(?, ' 00:00:00')
+  AND b.vstdttm < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
   AND TIME(b.vstdttm) BETWEEN '08:00:00' AND '16:00:00'`
   },
   DRUG: {

@@ -2,7 +2,12 @@ const express = require('express');
 const { loadQueries, saveQuery, resetQuery } = require('../config/store');
 const { QUERY_TAB_ORDER } = require('../config/defaultQueries');
 const { previewStageQuery } = require('../services/extractService');
-const { isValidDate, getTodayBangkok, normalizeQueryStage, validateStageQuerySql } = require('../utils/validators');
+const {
+  getTodayBangkok,
+  normalizeQueryStage,
+  validateStageQuerySql,
+  expandDateRange
+} = require('../utils/validators');
 
 const router = express.Router();
 
@@ -40,9 +45,11 @@ router.post('/:stage/preview', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'stage_code ไม่ถูกต้อง (รองรับ SCR, PE, LAB, XRAY, DRUG, ER_TRIAGE)' });
   }
 
-  const dateStr = req.body?.date || req.query?.date || getTodayBangkok();
-  if (!isValidDate(dateStr)) {
-    return res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง ต้องเป็น YYYY-MM-DD' });
+  const startDate = req.body?.startDate || req.body?.date || req.query?.startDate || req.query?.date || getTodayBangkok();
+  const endDate = req.body?.endDate || req.query?.endDate || startDate;
+  const rangeCheck = expandDateRange(startDate, endDate);
+  if (!rangeCheck.valid) {
+    return res.status(400).json({ ok: false, error: rangeCheck.error });
   }
 
   const sqlOverride = typeof req.body?.sql === 'string' ? req.body.sql : null;
@@ -54,7 +61,7 @@ router.post('/:stage/preview', async (req, res) => {
   }
 
   try {
-    const preview = await previewStageQuery(stageCode, dateStr, sqlOverride);
+    const preview = await previewStageQuery(stageCode, startDate, endDate, sqlOverride);
     return res.json({ ok: true, data: preview });
   } catch (err) {
     return res.status(500).json({

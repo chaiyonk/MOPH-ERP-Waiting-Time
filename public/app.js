@@ -199,6 +199,8 @@ const el = {
   queryCustomBadge: document.getElementById('query-custom-badge'),
   queryStageDesc: document.getElementById('query-stage-desc'),
   queryUpdatedAt: document.getElementById('query-updated-at'),
+  queryDateRangeStatus: document.getElementById('query-date-range-status'),
+  queryActiveRangeText: document.getElementById('query-active-range-text'),
   querySqlEditorView: document.getElementById('query-sql-editor-view'),
   queryClinicFilterView: document.getElementById('query-clinic-filter-view'),
   queryPreviewCard: document.getElementById('query-preview-card'),
@@ -379,6 +381,9 @@ function activatePanelById(targetPanelId, sourceTabBtn = null) {
     sourceTabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
+  if (targetPanelId === 'panel-queries') {
+    updateSqlDateRangeStatus();
+  }
   if (targetPanelId === 'panel-submit') {
     loadSchedulerStatus();
     loadMophConfig();
@@ -1435,6 +1440,35 @@ async function loadQueries() {
   }
 }
 
+function updateSqlDateRangeStatus() {
+  if (!el.sqlEditor) return;
+  const sql = el.sqlEditor.value || '';
+  const stripped = sql
+    .replace(/'(?:\\.|''|[^'])*'|"(?:\\.|""|[^"])*"|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
+  const qMarks = (stripped.match(/\?/g) || []).length;
+  const hasCurdate = /\b(CURDATE|CURRENT_DATE)\b/i.test(stripped);
+
+  if (el.queryDateRangeStatus) {
+    if (hasCurdate) {
+      el.queryDateRangeStatus.textContent = '⚠ พบ CURDATE() — แนะนำเปลี่ยนเป็น ? เพื่อรองรับการดึงช่วงวันที่/ย้อนหลัง';
+      el.queryDateRangeStatus.className = 'badge badge-warning';
+    } else if (qMarks === 0) {
+      el.queryDateRangeStatus.textContent = '⚠ ไม่พบพารามิเตอร์ ? — อาจไม่กรองตามช่วงวันที่ที่เลือก';
+      el.queryDateRangeStatus.className = 'badge badge-warning';
+    } else {
+      el.queryDateRangeStatus.textContent = `✓ รองรับช่วงวันที่ (พบ ? จำนวน ${qMarks} ตำแหน่ง — รันทีละวันตามช่วงที่เลือก)`;
+      el.queryDateRangeStatus.className = 'badge badge-success';
+    }
+  }
+  if (el.queryActiveRangeText) {
+    const s = state.startDate || state.date;
+    const e = state.endDate || state.date;
+    el.queryActiveRangeText.textContent = s && e
+      ? (s === e ? `วันที่ทดสอบ Preview: ${s}` : `ช่วงวันที่ทดสอบ Preview: ${s} ถึง ${e}`)
+      : '';
+  }
+}
+
 function syncSqlEditorLayout() {
   if (!el.sqlEditor) return;
   const text = el.sqlEditor.value || '';
@@ -1450,6 +1484,7 @@ function syncSqlEditorLayout() {
     }
     el.sqlLineNumbers.textContent = nums.join('\n');
   }
+  updateSqlDateRangeStatus();
 }
 
 function formatSqlQuery(rawSql) {
@@ -1899,16 +1934,21 @@ el.btnPreviewSql.addEventListener('click', async () => {
     : 'กำลังรัน Preview (LIMIT 10)...';
 
   try {
+    const startDate = state.startDate || state.date;
+    const endDate = state.endDate || state.date;
     const { data } = await apiFetch(`/api/queries/${stage.toLowerCase()}/preview`, {
       method: 'POST',
       body: JSON.stringify({
         date: state.date,
+        startDate,
+        endDate,
         sql: el.sqlEditor.value
       })
     });
+    const rangeText = data.dateLabel || data.date;
     el.previewMeta.textContent = data.query_type === 'UPDATE'
-      ? `ทดสอบ UPDATE (Dry-Run / Rollback) วันที่ ${data.date}: ตรงเงื่อนไข ${fmtNum(data.affectedRows)} แถว, จะอัปเดต ${fmtNum(data.changedRows)} แถว (${data.durationMs} ms)`
-      : `พบ ${data.rowCount} แถว (LIMIT 10) สำหรับวันที่ ${data.date} ใช้เวลา ${data.durationMs} ms`;
+      ? `ทดสอบ UPDATE (Dry-Run / Rollback) ช่วง ${rangeText}: ตรงเงื่อนไข ${fmtNum(data.affectedRows)} แถว, จะอัปเดต ${fmtNum(data.changedRows)} แถว (${data.durationMs} ms)`
+      : `พบ ${data.rowCount} แถว (LIMIT 10) สำหรับช่วง ${rangeText} ใช้เวลา ${data.durationMs} ms`;
 
     if (!data.columns.length) {
       el.previewThead.innerHTML = '';
@@ -1916,7 +1956,7 @@ el.btnPreviewSql.addEventListener('click', async () => {
     } else {
       el.previewThead.innerHTML = `<tr>${data.columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
       if (data.rows.length === 0) {
-        el.previewTbody.innerHTML = `<tr><td colspan="${data.columns.length}" class="empty-cell">Query ทำงานถูกต้อง แต่ไม่พบข้อมูลในวันที่ ${escapeHtml(data.date)}</td></tr>`;
+        el.previewTbody.innerHTML = `<tr><td colspan="${data.columns.length}" class="empty-cell">Query ทำงานถูกต้อง แต่ไม่พบข้อมูลในช่วง ${escapeHtml(rangeText)}</td></tr>`;
       } else {
         el.previewTbody.innerHTML = data.rows
           .map(

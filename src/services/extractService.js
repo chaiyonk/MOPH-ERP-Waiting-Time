@@ -751,12 +751,21 @@ async function extractDateRange(startDate, endDate, stages = STAGE_ORDER, option
   };
 }
 
-async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
+async function previewStageQuery(stageCode, startDate, endDate = startDate, sqlOverride = null) {
   const queries = loadQueries();
   const stageConfig = queries[stageCode];
   if (!stageConfig) {
     throw new Error(`ไม่พบบริการ stage_code: ${stageCode}`);
   }
+
+  const rangeCheck = expandDateRange(startDate, endDate || startDate);
+  if (!rangeCheck.valid) {
+    throw new Error(rangeCheck.error);
+  }
+  const dates = rangeCheck.dates;
+  const dateLabel = startDate === (endDate || startDate)
+    ? startDate
+    : `${startDate} ถึง ${endDate} (${dates.length} วัน)`;
 
   const sqlToRun = typeof sqlOverride === 'string' && sqlOverride.trim() ? sqlOverride : stageConfig.sql;
 
@@ -768,31 +777,43 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
     }
 
     const placeholderCount = countPlaceholders(check.cleanSql);
-    const params = Array(placeholderCount).fill(dateStr);
     const pool = getPool();
     const conn = await pool.getConnection();
     const started = Date.now();
 
     try {
       await conn.beginTransaction();
-      const [result] = await conn.query(check.cleanSql, params);
+      let totalMatched = 0;
+      let totalChanged = 0;
+      const runDates = placeholderCount > 0 ? dates : [dates[0]];
+      for (const d of runDates) {
+        const params = Array(placeholderCount).fill(d);
+        const [result] = await conn.query(check.cleanSql, params);
+        const matched = Number(result?.affectedRows || 0);
+        const changed = Number(result?.changedRows ?? matched);
+        totalMatched += matched;
+        totalChanged += changed;
+      }
       await conn.rollback();
 
       const durationMs = Date.now() - started;
-      const matchedRows = Number(result?.affectedRows || 0);
-      const changedRows = Number(result?.changedRows ?? matchedRows);
 
       return {
         stage_code: stageCode,
         query_type: 'UPDATE',
         dryRun: true,
-        date: dateStr,
-        affectedRows: matchedRows,
-        changedRows,
+        date: startDate,
+        startDate,
+        endDate: endDate || startDate,
+        totalDays: dates.length,
+        dateLabel,
+        placeholderCount,
+        affectedRows: totalMatched,
+        changedRows: totalChanged,
         rowCount: 1,
         columns: [
           'ผลการทดสอบ (Dry-Run / Rollback)',
-          'วันที่',
+          'ช่วงวันที่',
           'แถวที่ตรงเงื่อนไข (matched)',
           'แถวที่จะถูกอัปเดต (changed)',
           'เวลาที่ใช้ (ms)'
@@ -800,9 +821,9 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
         rows: [
           {
             'ผลการทดสอบ (Dry-Run / Rollback)': 'คำสั่ง UPDATE ถูกต้อง (Rollback แล้ว ไม่กระทบข้อมูลจริง)',
-            'วันที่': dateStr,
-            'แถวที่ตรงเงื่อนไข (matched)': matchedRows,
-            'แถวที่จะถูกอัปเดต (changed)': changedRows,
+            'ช่วงวันที่': dateLabel,
+            'แถวที่ตรงเงื่อนไข (matched)': totalMatched,
+            'แถวที่จะถูกอัปเดต (changed)': totalChanged,
             'เวลาที่ใช้ (ms)': durationMs
           }
         ],
@@ -822,20 +843,39 @@ async function previewStageQuery(stageCode, dateStr, sqlOverride = null) {
   }
 
   const placeholderCount = countPlaceholders(check.cleanSql);
-  const params = Array(placeholderCount).fill(dateStr);
   const pool = getPool();
   const started = Date.now();
 
-  const previewSql = `SELECT * FROM (${check.cleanSql}) AS preview_sub LIMIT 10`;
-  const [rows, fields] = await pool.query(previewSql, params);
+  const collectedRows = [];
+  let columns = [];
+  const runDates = placeholderCount > 0 ? dates : [dates[0]];
+
+  for (const d of runDates) {
+    const remaining = 10 - collectedRows.length;
+    if (remaining <= 0) break;
+    const params = Array(placeholderCount).fill(d);
+    const previewSql = `SELECT * FROM (${check.cleanSql}) AS preview_sub LIMIT ${remaining}`;
+    const [rows, fields] = await pool.query(previewSql, params);
+    if (columns.length === 0 && Array.isArray(fields)) {
+      columns = fields.map((f) => f.name);
+    }
+    if (Array.isArray(rows) && rows.length > 0) {
+      collectedRows.push(...rows);
+    }
+  }
 
   return {
     stage_code: stageCode,
     query_type: 'SELECT',
-    date: dateStr,
-    rowCount: rows.length,
-    columns: (fields || []).map((f) => f.name),
-    rows,
+    date: startDate,
+    startDate,
+    endDate: endDate || startDate,
+    totalDays: dates.length,
+    dateLabel,
+    placeholderCount,
+    rowCount: collectedRows.length,
+    columns,
+    rows: collectedRows,
     durationMs: Date.now() - started
   };
 }
